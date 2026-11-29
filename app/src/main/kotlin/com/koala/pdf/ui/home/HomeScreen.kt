@@ -48,6 +48,7 @@ import com.koala.pdf.core.PdfDocumentSource
 @Composable
 fun HomeScreen(
     onOpenDocument: (PdfDocumentSource) -> Unit,
+    onNavigateToMerger: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -87,7 +88,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Clean Hero Card
+            // Hero Card
             item {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -161,91 +162,65 @@ fun HomeScreen(
                 }
             }
 
-            // Key Highlights Section
+            // Utilities Section
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Key Highlights",
+                    text = "Utilities",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
 
+            // PDF Merger Utility Option
             item {
-                FeatureRow(
-                    iconRes = R.drawable.ic_fullscreen,
-                    title = "Immersive Edge-to-Edge",
-                    description = "Single tap anywhere hides system bars and toolbars for distraction-free reading."
-                )
-            }
-
-            item {
-                FeatureRow(
-                    iconRes = R.drawable.ic_contrast,
-                    title = "Wallpaper Dynamic Colors & Night Mode",
-                    description = "Adapts seamlessly to your system wallpaper theme, with eye-care night inversion."
-                )
-            }
-
-            item {
-                FeatureRow(
-                    iconRes = R.drawable.ic_jump_to_page,
-                    title = "Rapid Scrub & Jump",
-                    description = "Direct page jump dialog and continuous or page-by-page viewing modes."
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeatureRow(
-    iconRes: Int,
-    title: String,
-    description: String
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
+                Card(
+                    onClick = onNavigateToMerger,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_merge),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Merge PDFs",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Combine multiple PDF documents into a single file",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

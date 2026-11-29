@@ -15,12 +15,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.ui.home.HomeScreen
+import com.koala.pdf.ui.merger.PdfMergerScreen
 import com.koala.pdf.ui.theme.KoalaTheme
 import com.koala.pdf.ui.viewer.PdfViewerScreen
 
 class MainActivity : ComponentActivity() {
 
     private var activeDocumentSource by mutableStateOf<PdfDocumentSource?>(null)
+    private var isMergerOpen by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,10 +43,21 @@ class MainActivity : ComponentActivity() {
                             source = currentDoc,
                             onBack = { activeDocumentSource = null }
                         )
+                    } else if (isMergerOpen) {
+                        PdfMergerScreen(
+                            onBack = { isMergerOpen = false },
+                            onOpenMergedDocument = { source ->
+                                isMergerOpen = false
+                                activeDocumentSource = source
+                            }
+                        )
                     } else {
                         HomeScreen(
                             onOpenDocument = { source ->
                                 activeDocumentSource = source
+                            },
+                            onNavigateToMerger = {
+                                isMergerOpen = true
                             }
                         )
                     }
