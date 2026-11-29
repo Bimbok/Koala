@@ -32,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -70,6 +72,7 @@ fun PdfViewerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var engine by remember { mutableStateOf<PdfEngine?>(null) }
     var isReady by remember { mutableStateOf(false) }
@@ -82,6 +85,7 @@ fun PdfViewerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showTextSelectionSheet by remember { mutableStateOf(false) }
 
     // Zoom and pan states
     var scale by remember { mutableFloatStateOf(1f) }
@@ -195,6 +199,10 @@ fun PdfViewerScreen(
                                     y = (size.height / 2f - tapOffset.y) * 1.5f
                                 )
                             }
+                        },
+                        onLongPress = {
+                            // Long press opens text selection & copy tool
+                            showTextSelectionSheet = true
                         }
                     )
                 }
@@ -302,6 +310,15 @@ fun PdfViewerScreen(
                         }
                     },
                     actions = {
+                        // Select & Copy Text button
+                        IconButton(onClick = { showTextSelectionSheet = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_content_copy),
+                                contentDescription = "Select & Copy Text",
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
                         // Jump to page
                         IconButton(onClick = { showJumpDialog = true }) {
                             Icon(
@@ -459,6 +476,15 @@ fun PdfViewerScreen(
                     }
                 }
             }
+
+            // Snackbar Host
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (isFullscreen) 64.dp else 110.dp)
+            )
         }
     }
 
@@ -479,6 +505,20 @@ fun PdfViewerScreen(
             source = source,
             pageCount = pageCount,
             onDismiss = { showInfoSheet = false }
+        )
+    }
+
+    val currentEngine = engine
+    if (showTextSelectionSheet && currentEngine != null) {
+        TextSelectionSheet(
+            engine = currentEngine,
+            pageIndex = (currentPage - 1).coerceAtLeast(0),
+            onDismiss = { showTextSelectionSheet = false },
+            onCopiedFeedback = { message ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
         )
     }
 }

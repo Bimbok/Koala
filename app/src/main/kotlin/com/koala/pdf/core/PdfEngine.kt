@@ -24,6 +24,7 @@ class PdfEngine(
 
     private val cache: LruCache<Int, Bitmap>
     private val pageInfoCache = mutableMapOf<Int, PdfPageInfo>()
+    private val textCache = mutableMapOf<Int, String>()
 
     var pageCount: Int = 0
         private set
@@ -138,6 +139,32 @@ class PdfEngine(
         }
     }
 
+    suspend fun extractPageText(pageIndex: Int): String = withContext(Dispatchers.IO) {
+        if (!isInitialized || pageIndex < 0 || pageIndex >= pageCount) return@withContext ""
+        textCache[pageIndex]?.let { return@withContext it }
+
+        val text = renderMutex.withLock {
+            textCache[pageIndex]?.let { return@withLock it }
+            val rend = renderer
+            var extracted = ""
+            if (rend != null) {
+                try {
+                    rend.openPage(pageIndex).use { page ->
+                        extracted = PdfTextExtractor.extractTextFromPage(page, pageIndex, source, context)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    extracted = PdfTextExtractor.extractTextFromPage(null, pageIndex, source, context)
+                }
+            } else {
+                extracted = PdfTextExtractor.extractTextFromPage(null, pageIndex, source, context)
+            }
+            textCache[pageIndex] = extracted
+            extracted
+        }
+        text
+    }
+
     override fun close() {
         closeInternal()
     }
@@ -146,6 +173,7 @@ class PdfEngine(
         try {
             cache.evictAll()
             pageInfoCache.clear()
+            textCache.clear()
             renderer?.close()
             renderer = null
             pfd?.close()
