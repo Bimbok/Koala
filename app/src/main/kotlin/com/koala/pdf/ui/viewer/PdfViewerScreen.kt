@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfEngine
+import com.koala.pdf.ui.components.KoalaFloatingTopBar
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -274,54 +275,13 @@ fun PdfViewerScreen(
                 visible = !isFullscreen,
                 enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                modifier = Modifier.align(Alignment.TopCenter)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-                    shadowElevation = 6.dp,
-                    tonalElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = "Back",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        Column(
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = source.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "$currentPage / $pageCount",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
+                KoalaFloatingTopBar(
+                    title = source.displayName,
+                    subtitle = "$currentPage / $pageCount",
+                    onBack = onBack,
+                    actions = {
                         // Jump to page
                         IconButton(
                             onClick = { showJumpDialog = true },
@@ -387,7 +347,7 @@ fun PdfViewerScreen(
                             )
                         }
                     }
-                }
+                )
             }
 
             // Floating Page Badge in Fullscreen mode

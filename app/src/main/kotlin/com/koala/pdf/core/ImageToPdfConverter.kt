@@ -25,21 +25,7 @@ object ImageToPdfConverter {
 
     suspend fun inspectAndCacheImage(context: Context, uri: Uri): ImageItem? = withContext(Dispatchers.IO) {
         try {
-            var name = "image.jpg"
-            var size = 0L
-
-            try {
-                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (cursor.moveToFirst()) {
-                        if (nameIndex != -1) name = cursor.getString(nameIndex) ?: name
-                        if (sizeIndex != -1) size = cursor.getLong(sizeIndex)
-                    }
-                }
-            } catch (_: Exception) {
-                name = uri.lastPathSegment ?: "image.jpg"
-            }
+            var (name, size) = uri.queryFileNameAndSize(context, "image.jpg")
 
             val cacheDir = File(context.cacheDir, "img_to_pdf").apply { mkdirs() }
             val tempFile = File(cacheDir, "img_${System.currentTimeMillis()}_${name.hashCode().coerceAtLeast(0)}.tmp")

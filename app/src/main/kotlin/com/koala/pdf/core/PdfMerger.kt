@@ -22,9 +22,10 @@ data class MergeFileItem(
 object PdfMerger {
 
     suspend fun inspectPdf(context: Context, uri: Uri): MergeFileItem = withContext(Dispatchers.IO) {
-        val source = PdfDocumentSource.FromUri.create(context, uri)
+        val (name, size) = uri.queryFileNameAndSize(context, "Document.pdf")
         var count = 0
         try {
+            val source = PdfDocumentSource.FromUri(uri, name, size)
             source.openFileDescriptor(context)?.use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     count = renderer.pageCount
@@ -35,8 +36,8 @@ object PdfMerger {
         }
         MergeFileItem(
             uri = uri,
-            displayName = source.displayName,
-            sizeBytes = source.sizeBytes,
+            displayName = name,
+            sizeBytes = size,
             pageCount = count
         )
     }
