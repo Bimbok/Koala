@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,13 +32,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -239,8 +237,8 @@ fun PdfViewerScreen(
                         state = lazyListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = if (isFullscreen) 16.dp else 72.dp,
-                            bottom = if (isFullscreen) 56.dp else 120.dp
+                            top = if (isFullscreen) 16.dp else 76.dp,
+                            bottom = 16.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -258,8 +256,8 @@ fun PdfViewerScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                top = if (isFullscreen) 16.dp else 72.dp,
-                                bottom = if (isFullscreen) 56.dp else 120.dp
+                                top = if (isFullscreen) 16.dp else 76.dp,
+                                bottom = 16.dp
                             )
                     ) { pageIndex ->
                         Box(
@@ -276,55 +274,68 @@ fun PdfViewerScreen(
                 }
             }
 
-            // Top App Bar (Slides in/out)
+            // Floating, Rounded, Thinner Top Bar (Slides in/out)
             AnimatedVisibility(
                 visible = !isFullscreen,
                 enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter)
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                TopAppBar(
-                    modifier = Modifier.statusBarsPadding(),
-                    title = {
-                        Column {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+                    shadowElevation = 6.dp,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = "Back",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = source.displayName,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Page $currentPage of $pageCount",
+                                text = "$currentPage / $pageCount",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_arrow_back),
-                                contentDescription = "Back",
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    },
-                    actions = {
-                        // Select & Copy Text button
-                        IconButton(onClick = { showTextSelectionSheet = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_content_copy),
-                                contentDescription = "Select & Copy Text",
-                                modifier = Modifier.size(22.dp)
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 
                         // Jump to page
-                        IconButton(onClick = { showJumpDialog = true }) {
+                        IconButton(
+                            onClick = { showJumpDialog = true },
+                            modifier = Modifier.size(38.dp)
+                        ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_jump_to_page),
                                 contentDescription = "Jump to page",
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -338,7 +349,8 @@ fun PdfViewerScreen(
                                     PdfViewMode.CONTINUOUS
                                 }
                                 jumpToPage(current)
-                            }
+                            },
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 painter = painterResource(
@@ -346,7 +358,7 @@ fun PdfViewerScreen(
                                     else R.drawable.ic_view_stream
                                 ),
                                 contentDescription = "Toggle view mode",
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
@@ -358,82 +370,25 @@ fun PdfViewerScreen(
                                     PdfColorMode.NIGHT -> PdfColorMode.SEPIA
                                     PdfColorMode.SEPIA -> PdfColorMode.NORMAL
                                 }
-                            }
+                            },
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_contrast),
                                 contentDescription = "Reading theme: ${colorMode.label}",
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
 
                         // Document info
-                        IconButton(onClick = { showInfoSheet = true }) {
+                        IconButton(
+                            onClick = { showInfoSheet = true },
+                            modifier = Modifier.size(38.dp)
+                        ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_info),
                                 contentDescription = "Document Info",
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                        titleContentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                )
-            }
-
-            // Bottom Scrubber Bar (Slides in/out)
-            AnimatedVisibility(
-                visible = !isFullscreen,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding(),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                    shadowElevation = 4.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Page $currentPage",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            if (scale > 1.05f) {
-                                Text(
-                                    text = "${(scale * 100).roundToInt()}% zoom",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            Text(
-                                text = "Total $pageCount",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (pageCount > 1) {
-                            Slider(
-                                value = currentPage.toFloat(),
-                                onValueChange = { newPageFloat ->
-                                    jumpToPage(newPageFloat.roundToInt())
-                                },
-                                valueRange = 1f..pageCount.toFloat(),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -483,7 +438,7 @@ fun PdfViewerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (isFullscreen) 64.dp else 110.dp)
+                    .padding(bottom = 16.dp)
             )
         }
     }

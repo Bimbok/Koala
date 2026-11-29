@@ -20,7 +20,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -118,8 +118,8 @@ fun TextSelectionSheet(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Copy Entire Page button
-                    FilledTonalButton(
+                    // Copy text button
+                    FilledTonalIconButton(
                         onClick = {
                             extractedText?.let { text ->
                                 clipboardManager.setText(AnnotatedString(text))
@@ -131,11 +131,9 @@ fun TextSelectionSheet(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_content_copy),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "Copy text",
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy All")
                     }
 
                     Spacer(modifier = Modifier.width(4.dp))
