@@ -1,0 +1,88 @@
+<div align="center">
+
+<img src="art/logo.png" width="128" alt="Koala Logo" />
+
+# Koala
+
+### Ultra-Lightweight Material 3 PDF Viewer and Utility for Android
+
+Koala is an ultra-fast, minimal PDF viewer and document utility engineered for modern Android devices. Built entirely with Jetpack Compose and Material 3, it adapts dynamically to your system wallpaper colors while maintaining an APK footprint under 1.8 MB.
+
+---
+
+### Key Features
+
+**Instant Document Opening**  
+Powered directly by the native Android platform rendering engine without heavy bundled binaries. Documents open within milliseconds.
+
+**Material You and Dynamic Color**  
+Full Material 3 theming that dynamically derives its color palette from your system wallpaper on Android 12 and above.
+
+**Distraction-Free Immersive Mode**  
+A single tap on any document hides all navigation controls, top bars, and system bars for an edge-to-edge reading canvas.
+
+**Dual Viewing Modes**  
+Toggle seamlessly between continuous vertical scrolling and single-page horizontal swipe layouts.
+
+**Fluid Zoom and Pan**  
+Multi-touch pinch-to-zoom up to 5x with double-tap zoom toggles and boundary-clamped panning.
+
+**Fast Navigation**  
+Jump directly to any page using the page indicator dialog and scrub through multi-hundred-page documents instantly.
+
+---
+
+### Built-in Utilities
+
+**PDF Merger**  
+Combine multiple PDF documents into a single consolidated file with custom page reordering.
+
+**Image to PDF**  
+Convert multiple gallery photos into a unified A4 PDF document with automatic EXIF orientation detection.
+
+---
+
+### Technical Highlights
+
+| Characteristic | Specification |
+| :--- | :--- |
+| Application Size | Under 1.8 MB (Release APK) |
+| UI Framework | Jetpack Compose and Material 3 |
+| Minimum Android Version | Android 8.0 (API Level 26) |
+| Target Android Version | Android 15 (API Level 35/36) |
+| External Native Binaries | 0 KB |
+| Code Optimization | Full R8 minification and resource shrinking |
+
+---
+
+### Building from Source
+
+</div>
+
+Prerequisites:
+- Android SDK with Platforms 35 or 36
+- JDK 17
+
+```bash
+# Clone the repository
+git clone git@github.com:Bimbok/Koala.git
+cd Koala
+
+# Assemble debug APK
+./gradlew assembleDebug
+
+# Assemble optimized signed release APK
+./gradlew assembleRelease
+```
+
+<div align="center">
+
+---
+
+### Author
+
+Developed by [bimbok](https://bratikmkj.vercel.app)
+
+Licensed under the Apache License, Version 2.0.
+
+</div>
