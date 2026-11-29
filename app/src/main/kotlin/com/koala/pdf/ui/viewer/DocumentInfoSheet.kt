@@ -66,7 +66,6 @@ fun DocumentInfoSheet(
             val locationString = when (source) {
                 is PdfDocumentSource.FromUri -> source.uri.toString()
                 is PdfDocumentSource.FromFile -> source.file.absolutePath
-                is PdfDocumentSource.FromAsset -> "Built-in: ${source.assetName}"
             }
             InfoItem(label = "Location", value = locationString)
 

@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
-import java.io.FileOutputStream
 
 sealed class PdfDocumentSource {
     abstract val displayName: String
@@ -50,31 +49,6 @@ sealed class PdfDocumentSource {
                 }
 
                 return FromUri(uri, name, size)
-            }
-        }
-    }
-
-    data class FromAsset(
-        val assetName: String,
-        override val displayName: String = "Koala Quick Guide.pdf"
-    ) : PdfDocumentSource() {
-        override var sizeBytes: Long = 0L
-
-        override fun openFileDescriptor(context: Context): ParcelFileDescriptor? {
-            return try {
-                val cacheFile = File(context.cacheDir, "sample_${assetName.hashCode()}.pdf")
-                if (!cacheFile.exists()) {
-                    context.assets.open(assetName).use { input ->
-                        FileOutputStream(cacheFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                }
-                sizeBytes = cacheFile.length()
-                ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.MODE_READ_ONLY)
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
             }
         }
     }
