@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -26,7 +25,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -34,23 +32,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
-import com.koala.pdf.core.RecentFileItem
-import com.koala.pdf.core.RecentFilesManager
-import com.koala.pdf.ui.viewer.formatFileSize
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,16 +48,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val recentFilesManager = remember { RecentFilesManager(context) }
-    var recentFiles by remember { mutableStateOf<List<RecentFileItem>>(emptyList()) }
-
-    fun refreshRecents() {
-        recentFiles = recentFilesManager.getRecentFiles()
-    }
-
-    LaunchedEffect(Unit) {
-        refreshRecents()
-    }
 
     // Storage Access Framework File Picker Launcher
     val pdfPickerLauncher = rememberLauncherForActivityResult(
@@ -76,7 +55,6 @@ fun HomeScreen(
     ) { uri: Uri? ->
         uri?.let {
             val source = PdfDocumentSource.FromUri.create(context, it)
-            recentFilesManager.addRecentFile(it, source.displayName, source.sizeBytes)
             onOpenDocument(source)
         }
     }
@@ -105,7 +83,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Clean Hero Card (No logo/icon)
+            // Clean Hero Card
             item {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -159,91 +137,6 @@ fun HomeScreen(
                                 text = "Open PDF Document",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                        }
-                    }
-                }
-            }
-
-            // Recent Files Section
-            if (recentFiles.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Recent Documents",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        IconButton(
-                            onClick = {
-                                recentFilesManager.clearRecentFiles()
-                                refreshRecents()
-                            }
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_delete),
-                                contentDescription = "Clear Recents",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                items(recentFiles, key = { it.uriString }) { item ->
-                    Card(
-                        onClick = {
-                            val uri = Uri.parse(item.uriString)
-                            val source = PdfDocumentSource.FromUri.create(context, uri)
-                            onOpenDocument(source)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_folder_open),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.displayName,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = formatFileSize(item.sizeBytes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
                 }
