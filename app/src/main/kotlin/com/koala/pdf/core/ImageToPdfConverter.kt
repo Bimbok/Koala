@@ -12,37 +12,66 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.InputStream
+import java.io.File
 import java.io.OutputStream
 
 data class ImageItem(
-    val uri: Uri,
+    val file: File,
     val displayName: String,
     val sizeBytes: Long
 )
 
 object ImageToPdfConverter {
 
-    suspend fun inspectImage(context: Context, uri: Uri): ImageItem = withContext(Dispatchers.IO) {
-        var name = "image.jpg"
-        var size = 0L
+    suspend fun inspectAndCacheImage(context: Context, uri: Uri): ImageItem? = withContext(Dispatchers.IO) {
         try {
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (cursor.moveToFirst()) {
-                    if (nameIndex != -1) name = cursor.getString(nameIndex) ?: name
-                    if (sizeIndex != -1) size = cursor.getLong(sizeIndex)
+            var name = "image.jpg"
+            var size = 0L
+
+            try {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (cursor.moveToFirst()) {
+                        if (nameIndex != -1) name = cursor.getString(nameIndex) ?: name
+                        if (sizeIndex != -1) size = cursor.getLong(sizeIndex)
+                    }
                 }
+            } catch (_: Exception) {
+                name = uri.lastPathSegment ?: "image.jpg"
             }
+
+            val cacheDir = File(context.cacheDir, "img_to_pdf").apply { mkdirs() }
+            val tempFile = File(cacheDir, "img_${System.currentTimeMillis()}_${name.hashCode().coerceAtLeast(0)}.tmp")
+
+            // Copy stream to cache file immediately so we never lose SAF read permission
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tempFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@withContext null
+
+            if (tempFile.length() <= 0L) {
+                tempFile.delete()
+                return@withContext null
+            }
+
+            if (size <= 0L) {
+                size = tempFile.length()
+            }
+
+            ImageItem(
+                file = tempFile,
+                displayName = name,
+                sizeBytes = size
+            )
         } catch (e: Exception) {
-            name = uri.lastPathSegment ?: "image.jpg"
+            e.printStackTrace()
+            null
         }
-        ImageItem(uri, name, size)
     }
 
     suspend fun convertImagesToPdf(
-        context: Context,
         images: List<ImageItem>,
         outputStream: OutputStream,
         onProgress: (current: Int, total: Int) -> Unit
@@ -50,29 +79,28 @@ object ImageToPdfConverter {
         if (images.isEmpty()) return@withContext false
 
         val pdfDocument = PdfDocument()
+        var pagesAdded = 0
         val total = images.size
 
         try {
             for ((index, item) in images.withIndex()) {
-                val bitmap = decodeSampledBitmap(context, item.uri, maxDimension = 2048)
+                val bitmap = decodeSampledBitmapFromFile(item.file, maxDimension = 2048)
                 if (bitmap != null) {
-                    // Standard A4 dimensions in PDF points (72 DPI)
                     val a4Width = 595
                     val a4Height = 842
 
-                    // Adjust page orientation based on image aspect ratio
+                    // Landscape or portrait based on image aspect ratio
                     val isLandscape = bitmap.width > bitmap.height
                     val pageWidth = if (isLandscape) a4Height else a4Width
                     val pageHeight = if (isLandscape) a4Width else a4Height
 
-                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
+                    pagesAdded++
+                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pagesAdded).create()
                     val page = pdfDocument.startPage(pageInfo)
                     val canvas = page.canvas
 
-                    // Clean white background
                     canvas.drawColor(Color.WHITE)
 
-                    // Calculate centered aspect-fit destination rectangle with 16pt margin
                     val margin = 16f
                     val availWidth = pageWidth - (margin * 2)
                     val availHeight = pageHeight - (margin * 2)
@@ -104,6 +132,10 @@ object ImageToPdfConverter {
                 onProgress(index + 1, total)
             }
 
+            if (pagesAdded == 0) {
+                return@withContext false
+            }
+
             outputStream.use { os ->
                 pdfDocument.writeTo(os)
                 os.flush()
@@ -121,17 +153,16 @@ object ImageToPdfConverter {
         }
     }
 
-    private fun decodeSampledBitmap(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+    private fun decodeSampledBitmapFromFile(file: File, maxDimension: Int): Bitmap? {
+        if (!file.exists() || file.length() <= 0L) return null
         return try {
-            // 1. Decode bounds
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, options)
-            } ?: return null
-
-            // 2. Calculate inSampleSize
+            BitmapFactory.decodeFile(file.absolutePath, options)
             val origWidth = options.outWidth
             val origHeight = options.outHeight
+
+            if (origWidth <= 0 || origHeight <= 0) return null
+
             var inSampleSize = 1
             if (origWidth > maxDimension || origHeight > maxDimension) {
                 val halfWidth = origWidth / 2
@@ -141,18 +172,15 @@ object ImageToPdfConverter {
                 }
             }
 
-            // 3. Decode bitmap
             val decodeOptions = BitmapFactory.Options().apply {
                 this.inSampleSize = inSampleSize
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val rawBitmap = context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, decodeOptions)
-            } ?: return null
+            val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOptions) ?: return null
 
-            // 4. Handle EXIF rotation
-            val rotationDegrees = context.contentResolver.openInputStream(uri)?.use { input ->
-                val exif = ExifInterface(input)
+            // Read EXIF from file path
+            val rotationDegrees = try {
+                val exif = ExifInterface(file.absolutePath)
                 val orientation = exif.getAttributeInt(
                     ExifInterface.TAG_ORIENTATION,
                     ExifInterface.ORIENTATION_NORMAL
@@ -163,7 +191,9 @@ object ImageToPdfConverter {
                     ExifInterface.ORIENTATION_ROTATE_270 -> 270f
                     else -> 0f
                 }
-            } ?: 0f
+            } catch (_: Exception) {
+                0f
+            }
 
             if (rotationDegrees != 0f) {
                 val matrix = Matrix().apply { postRotate(rotationDegrees) }

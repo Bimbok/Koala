@@ -41,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -82,6 +83,13 @@ fun ImageToPdfScreen(
     var resultPdfUri by remember { mutableStateOf<Uri?>(null) }
     var showSuccessDialog by remember { mutableStateOf(false) }
 
+    // Clean up temporary image cache files on exit
+    DisposableEffect(Unit) {
+        onDispose {
+            imageItems.forEach { it.file.delete() }
+        }
+    }
+
     // Select images launcher
     val selectImagesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -90,8 +98,8 @@ fun ImageToPdfScreen(
             scope.launch {
                 isInspecting = true
                 for (uri in uris) {
-                    if (imageItems.none { it.uri == uri }) {
-                        val item = ImageToPdfConverter.inspectImage(context, uri)
+                    val item = ImageToPdfConverter.inspectAndCacheImage(context, uri)
+                    if (item != null) {
                         imageItems.add(item)
                     }
                 }
@@ -110,10 +118,9 @@ fun ImageToPdfScreen(
                 progressCurrent = 0
                 progressTotal = imageItems.size
 
-                val os = context.contentResolver.openOutputStream(destUri)
+                val os = context.contentResolver.openOutputStream(destUri, "wt")
                 if (os != null) {
                     val success = ImageToPdfConverter.convertImagesToPdf(
-                        context = context,
                         images = imageItems.toList(),
                         outputStream = os,
                         onProgress = { current, total ->
@@ -196,7 +203,10 @@ fun ImageToPdfScreen(
 
                         if (imageItems.isNotEmpty()) {
                             IconButton(
-                                onClick = { imageItems.clear() },
+                                onClick = {
+                                    imageItems.forEach { it.file.delete() }
+                                    imageItems.clear()
+                                },
                                 modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
@@ -389,7 +399,7 @@ fun ImageToPdfScreen(
                 }
 
                 // Image Items
-                itemsIndexed(imageItems, key = { _, item -> item.uri }) { index, item ->
+                itemsIndexed(imageItems, key = { _, item -> item.file.absolutePath }) { index, item ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -476,7 +486,10 @@ fun ImageToPdfScreen(
 
                             // Delete button
                             IconButton(
-                                onClick = { imageItems.removeAt(index) },
+                                onClick = {
+                                    val removed = imageItems.removeAt(index)
+                                    removed.file.delete()
+                                },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
