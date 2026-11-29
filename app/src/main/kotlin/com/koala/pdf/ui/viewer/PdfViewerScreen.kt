@@ -83,7 +83,6 @@ fun PdfViewerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
-    var showTextSelectionSheet by remember { mutableStateOf(false) }
 
     // Zoom and pan states
     var scale by remember { mutableFloatStateOf(1f) }
@@ -197,10 +196,6 @@ fun PdfViewerScreen(
                                     y = (size.height / 2f - tapOffset.y) * 1.5f
                                 )
                             }
-                        },
-                        onLongPress = {
-                            // Long press opens text selection & copy tool
-                            showTextSelectionSheet = true
                         }
                     )
                 }
@@ -460,20 +455,6 @@ fun PdfViewerScreen(
             source = source,
             pageCount = pageCount,
             onDismiss = { showInfoSheet = false }
-        )
-    }
-
-    val currentEngine = engine
-    if (showTextSelectionSheet && currentEngine != null) {
-        TextSelectionSheet(
-            engine = currentEngine,
-            pageIndex = (currentPage - 1).coerceAtLeast(0),
-            onDismiss = { showTextSelectionSheet = false },
-            onCopiedFeedback = { message ->
-                scope.launch {
-                    snackbarHostState.showSnackbar(message)
-                }
-            }
         )
     }
 }
