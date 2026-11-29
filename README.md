@@ -8,6 +8,14 @@
 
 Koala is an ultra-fast, minimal PDF viewer and document utility engineered for modern Android devices. Built entirely with Jetpack Compose and Material 3, it adapts dynamically to your system wallpaper colors while maintaining an APK footprint under 1.8 MB.
 
+<br/>
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/70edd5b4-e248-47da-b662-112fdfbef567" width="220" alt="Koala Screenshot 1" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="https://github.com/user-attachments/assets/f779eb1c-1fa5-445f-9237-f117fd0c8836" width="220" alt="Koala Screenshot 2" />
+</p>
+
 ---
 
 ### Key Features
