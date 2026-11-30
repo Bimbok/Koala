@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,11 +54,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfEngine
+import com.koala.pdf.core.PdfInitResult
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -84,6 +87,8 @@ fun PdfViewerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var isPasswordRetry by remember { mutableStateOf(false) }
 
     // Zoom and pan states
     var scale by remember { mutableFloatStateOf(1f) }
@@ -105,20 +110,34 @@ fun PdfViewerScreen(
         }
     }
 
+    fun loadDocument(eng: PdfEngine, password: String? = null) {
+        scope.launch {
+            when (val result = eng.initialize(password)) {
+                is PdfInitResult.Success -> {
+                    pageCount = eng.pageCount
+                    isReady = true
+                    showPasswordDialog = false
+                    isPasswordRetry = false
+                    errorMessage = null
+                }
+                is PdfInitResult.PasswordRequired -> {
+                    showPasswordDialog = true
+                    isPasswordRetry = result.isRetry
+                    errorMessage = null
+                }
+                is PdfInitResult.Error -> {
+                    showPasswordDialog = false
+                    errorMessage = result.message
+                }
+            }
+        }
+    }
+
     // Initialize PdfEngine
     DisposableEffect(source) {
         val eng = PdfEngine(context, source)
         engine = eng
-
-        scope.launch {
-            val success = eng.initialize()
-            if (success) {
-                pageCount = eng.pageCount
-                isReady = true
-            } else {
-                errorMessage = "Failed to load PDF document."
-            }
-        }
+        loadDocument(eng)
 
         onDispose {
             eng.close()
@@ -162,8 +181,13 @@ fun PdfViewerScreen(
                         Text(
                             text = errorMessage!!,
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = onBack) {
+                            Text("Go Back")
+                        }
                     }
                 } else {
                     CircularProgressIndicator(
@@ -415,6 +439,22 @@ fun PdfViewerScreen(
             source = source,
             pageCount = pageCount,
             onDismiss = { showInfoSheet = false }
+        )
+    }
+
+    if (showPasswordDialog) {
+        val eng = engine
+        PasswordPromptDialog(
+            isRetry = isPasswordRetry,
+            onUnlock = { password ->
+                if (eng != null) {
+                    loadDocument(eng, password)
+                }
+            },
+            onCancel = {
+                showPasswordDialog = false
+                onBack()
+            }
         )
     }
 }

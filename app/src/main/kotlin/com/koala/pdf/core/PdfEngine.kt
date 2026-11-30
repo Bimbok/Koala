@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import kotlin.math.roundToInt
+
+sealed interface PdfInitResult {
+    object Success : PdfInitResult
+    data class PasswordRequired(val isRetry: Boolean = false) : PdfInitResult
+    data class Error(val message: String) : PdfInitResult
+}
 
 class PdfEngine(
     private val context: Context,
@@ -43,18 +50,53 @@ class PdfEngine(
         }
     }
 
-    suspend fun initialize(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun initialize(password: String? = null): PdfInitResult = withContext(Dispatchers.IO) {
         renderMutex.withLock {
+            closeInternal()
             try {
-                pfd = source.openFileDescriptor(context) ?: return@withLock false
-                renderer = PdfRenderer(pfd!!)
-                pageCount = renderer!!.pageCount
-                isInitialized = true
-                true
-            } catch (e: Exception) {
-                e.printStackTrace()
+                val descriptor = source.openFileDescriptor(context)
+                    ?: return@withLock PdfInitResult.Error("Unable to open PDF file.")
+                pfd = descriptor
+
+                if (Build.VERSION.SDK_INT >= 35) {
+                    val rend = if (!password.isNullOrEmpty()) {
+                        val loadParams = android.graphics.pdf.LoadParams.Builder()
+                            .setPassword(password)
+                            .build()
+                        PdfRenderer(descriptor, loadParams)
+                    } else {
+                        PdfRenderer(descriptor)
+                    }
+                    renderer = rend
+                    pageCount = rend.pageCount
+                    isInitialized = true
+                    PdfInitResult.Success
+                } else {
+                    renderer = PdfRenderer(descriptor)
+                    pageCount = renderer!!.pageCount
+                    isInitialized = true
+                    PdfInitResult.Success
+                }
+            } catch (e: SecurityException) {
                 closeInternal()
-                false
+                if (Build.VERSION.SDK_INT >= 35) {
+                    PdfInitResult.PasswordRequired(isRetry = !password.isNullOrEmpty())
+                } else {
+                    PdfInitResult.Error("This PDF is password-protected. Password decryption requires Android 15 or higher.")
+                }
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty().lowercase()
+                val isEncrypted = msg.contains("password") || msg.contains("encrypt") || e.cause is SecurityException
+                closeInternal()
+                if (isEncrypted) {
+                    if (Build.VERSION.SDK_INT >= 35) {
+                        PdfInitResult.PasswordRequired(isRetry = !password.isNullOrEmpty())
+                    } else {
+                        PdfInitResult.Error("This PDF is password-protected. Password decryption requires Android 15 or higher.")
+                    }
+                } else {
+                    PdfInitResult.Error(e.message ?: "Failed to open PDF document.")
+                }
             }
         }
     }

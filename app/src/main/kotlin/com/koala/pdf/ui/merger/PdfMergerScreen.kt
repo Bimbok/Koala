@@ -82,6 +82,8 @@ fun PdfMergerScreen(
                         val item = PdfMerger.inspectPdf(context, uri)
                         if (item.pageCount > 0) {
                             fileItems.add(item)
+                        } else {
+                            snackbarHostState.showSnackbar("Could not read ${item.displayName} (may be password-protected or corrupted).")
                         }
                     }
                 }
