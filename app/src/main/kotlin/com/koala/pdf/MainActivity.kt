@@ -14,9 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.koala.pdf.core.PdfDocumentSource
+import com.koala.pdf.ui.compressor.PdfCompressorScreen
 import com.koala.pdf.ui.home.HomeScreen
 import com.koala.pdf.ui.imagetopdf.ImageToPdfScreen
 import com.koala.pdf.ui.merger.PdfMergerScreen
+import com.koala.pdf.ui.reorder.PdfPageReorderScreen
 import com.koala.pdf.ui.security.ProtectPdfScreen
 import com.koala.pdf.ui.security.RemovePasswordScreen
 import com.koala.pdf.ui.theme.KoalaTheme
@@ -27,6 +29,8 @@ class MainActivity : ComponentActivity() {
     private var activeDocumentSource by mutableStateOf<PdfDocumentSource?>(null)
     private var isMergerOpen by mutableStateOf(false)
     private var isImageToPdfOpen by mutableStateOf(false)
+    private var isCompressorOpen by mutableStateOf(false)
+    private var isReorderOpen by mutableStateOf(false)
     private var isRemovePasswordOpen by mutableStateOf(false)
     private var isProtectPdfOpen by mutableStateOf(false)
 
@@ -65,6 +69,22 @@ class MainActivity : ComponentActivity() {
                                 activeDocumentSource = source
                             }
                         )
+                    } else if (isCompressorOpen) {
+                        PdfCompressorScreen(
+                            onBack = { isCompressorOpen = false },
+                            onOpenCompressedDocument = { source ->
+                                isCompressorOpen = false
+                                activeDocumentSource = source
+                            }
+                        )
+                    } else if (isReorderOpen) {
+                        PdfPageReorderScreen(
+                            onBack = { isReorderOpen = false },
+                            onOpenModifiedDocument = { source ->
+                                isReorderOpen = false
+                                activeDocumentSource = source
+                            }
+                        )
                     } else if (isRemovePasswordOpen) {
                         RemovePasswordScreen(
                             onBack = { isRemovePasswordOpen = false },
@@ -91,6 +111,12 @@ class MainActivity : ComponentActivity() {
                             },
                             onNavigateToImageToPdf = {
                                 isImageToPdfOpen = true
+                            },
+                            onNavigateToCompressor = {
+                                isCompressorOpen = true
+                            },
+                            onNavigateToReorder = {
+                                isReorderOpen = true
                             },
                             onNavigateToRemovePassword = {
                                 isRemovePasswordOpen = true

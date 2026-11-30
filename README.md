@@ -52,6 +52,12 @@ Combine multiple PDF documents into a single consolidated file with custom page 
 **Image to PDF**  
 Convert multiple gallery photos into a unified A4 PDF document with automatic EXIF orientation detection.
 
+**Compress PDF**  
+Reduce and optimize PDF file sizes using customizable compression presets.
+
+**Reorder and Rotate Pages**  
+Rearrange page sequences, rotate pages in 90-degree increments, or remove unwanted pages.
+
 **Remove Password**  
 Unlock and export a permanent, password-free copy of encrypted PDF documents.
 
@@ -64,7 +70,7 @@ Secure any PDF document with standard 128-bit encryption and password protection
 
 | Characteristic | Specification |
 | :--- | :--- |
-| Application Size | Under 1.8 MB (Release APK) |
+| Application Size | Under 1.85 MB (Release APK) |
 | UI Framework | Jetpack Compose and Material 3 |
 | Minimum Android Version | Android 8.0 (API Level 26) |
 | Target Android Version | Android 15 (API Level 35/36) |

@@ -51,6 +51,8 @@ fun HomeScreen(
     onOpenDocument: (PdfDocumentSource) -> Unit,
     onNavigateToMerger: () -> Unit,
     onNavigateToImageToPdf: () -> Unit,
+    onNavigateToCompressor: () -> Unit,
+    onNavigateToReorder: () -> Unit,
     onNavigateToRemovePassword: () -> Unit,
     onNavigateToProtectPdf: () -> Unit,
     modifier: Modifier = Modifier
@@ -194,6 +196,26 @@ fun HomeScreen(
                     description = "Convert photos and pictures into a clean PDF document",
                     iconRes = R.drawable.ic_image,
                     onClick = onNavigateToImageToPdf
+                )
+            }
+
+            // PDF Compressor Utility Option
+            item {
+                KoalaUtilityCard(
+                    title = "Compress PDF",
+                    description = "Reduce and optimize PDF file size with custom presets",
+                    iconRes = R.drawable.ic_compress,
+                    onClick = onNavigateToCompressor
+                )
+            }
+
+            // PDF Reorder & Rotate Pages Utility Option
+            item {
+                KoalaUtilityCard(
+                    title = "Reorder & Rotate Pages",
+                    description = "Rearrange, rotate (90°/180°/270°), or remove pages",
+                    iconRes = R.drawable.ic_pages,
+                    onClick = onNavigateToReorder
                 )
             }
 
