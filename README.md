@@ -52,6 +52,12 @@ Combine multiple PDF documents into a single consolidated file with custom page 
 **Image to PDF**  
 Convert multiple gallery photos into a unified A4 PDF document with automatic EXIF orientation detection.
 
+**Remove Password**  
+Unlock and export a permanent, password-free copy of encrypted PDF documents.
+
+**Protect with Password**  
+Secure any PDF document with standard 128-bit encryption and password protection.
+
 ---
 
 ### Technical Highlights

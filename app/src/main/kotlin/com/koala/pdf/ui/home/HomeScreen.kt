@@ -51,6 +51,8 @@ fun HomeScreen(
     onOpenDocument: (PdfDocumentSource) -> Unit,
     onNavigateToMerger: () -> Unit,
     onNavigateToImageToPdf: () -> Unit,
+    onNavigateToRemovePassword: () -> Unit,
+    onNavigateToProtectPdf: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -192,6 +194,26 @@ fun HomeScreen(
                     description = "Convert photos and pictures into a clean PDF document",
                     iconRes = R.drawable.ic_image,
                     onClick = onNavigateToImageToPdf
+                )
+            }
+
+            // Remove Password Utility Option
+            item {
+                KoalaUtilityCard(
+                    title = "Remove Password",
+                    description = "Unlock and save a password-free copy of your PDF",
+                    iconRes = R.drawable.ic_lock_open,
+                    onClick = onNavigateToRemovePassword
+                )
+            }
+
+            // Protect with Password Utility Option
+            item {
+                KoalaUtilityCard(
+                    title = "Protect with Password",
+                    description = "Encrypt your PDF document with a secure password",
+                    iconRes = R.drawable.ic_lock,
+                    onClick = onNavigateToProtectPdf
                 )
             }
         }

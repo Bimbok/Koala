@@ -17,6 +17,8 @@ import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.ui.home.HomeScreen
 import com.koala.pdf.ui.imagetopdf.ImageToPdfScreen
 import com.koala.pdf.ui.merger.PdfMergerScreen
+import com.koala.pdf.ui.security.ProtectPdfScreen
+import com.koala.pdf.ui.security.RemovePasswordScreen
 import com.koala.pdf.ui.theme.KoalaTheme
 import com.koala.pdf.ui.viewer.PdfViewerScreen
 
@@ -25,6 +27,8 @@ class MainActivity : ComponentActivity() {
     private var activeDocumentSource by mutableStateOf<PdfDocumentSource?>(null)
     private var isMergerOpen by mutableStateOf(false)
     private var isImageToPdfOpen by mutableStateOf(false)
+    private var isRemovePasswordOpen by mutableStateOf(false)
+    private var isProtectPdfOpen by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +65,22 @@ class MainActivity : ComponentActivity() {
                                 activeDocumentSource = source
                             }
                         )
+                    } else if (isRemovePasswordOpen) {
+                        RemovePasswordScreen(
+                            onBack = { isRemovePasswordOpen = false },
+                            onOpenDecryptedDocument = { source ->
+                                isRemovePasswordOpen = false
+                                activeDocumentSource = source
+                            }
+                        )
+                    } else if (isProtectPdfOpen) {
+                        ProtectPdfScreen(
+                            onBack = { isProtectPdfOpen = false },
+                            onOpenProtectedDocument = { source ->
+                                isProtectPdfOpen = false
+                                activeDocumentSource = source
+                            }
+                        )
                     } else {
                         HomeScreen(
                             onOpenDocument = { source ->
@@ -71,6 +91,12 @@ class MainActivity : ComponentActivity() {
                             },
                             onNavigateToImageToPdf = {
                                 isImageToPdfOpen = true
+                            },
+                            onNavigateToRemovePassword = {
+                                isRemovePasswordOpen = true
+                            },
+                            onNavigateToProtectPdf = {
+                                isProtectPdfOpen = true
                             }
                         )
                     }
