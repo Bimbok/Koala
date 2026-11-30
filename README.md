@@ -11,13 +11,18 @@ Koala is an ultra-fast, minimal PDF viewer and document utility engineered for m
 <br/>
 
 <p align="center">
-  <img src="art/screenshots/app_home.png" width="200" alt="Home Screen" />
+  <img src="art/screenshots/app_home.png" width="220" alt="Home Screen" />
   &nbsp;&nbsp;
-  <img src="art/screenshots/app_viewer.png" width="200" alt="PDF Viewer" />
+  <img src="art/screenshots/app_viewer.png" width="220" alt="PDF Viewer" />
   &nbsp;&nbsp;
-  <img src="art/screenshots/app_merger.png" width="200" alt="PDF Merger" />
+  <img src="art/screenshots/app_merger.png" width="220" alt="PDF Merger" />
+</p>
+<p align="center">
+  <img src="art/screenshots/app_imagetopdf.png" width="220" alt="Image to PDF" />
   &nbsp;&nbsp;
-  <img src="art/screenshots/app_imagetopdf.png" width="200" alt="Image to PDF" />
+  <img src="art/screenshots/app_compressor.png" width="220" alt="Compress PDF" />
+  &nbsp;&nbsp;
+  <img src="art/screenshots/app_reorder.png" width="220" alt="Reorder and Rotate Pages" />
 </p>
 
 ---
