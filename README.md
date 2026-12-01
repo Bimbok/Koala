@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="art/logo.png" width="128" alt="Koala Logo" />
+<img src="art/banner.png" width="100%" alt="Koala Banner" />
 
 # Koala
 
