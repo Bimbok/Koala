@@ -202,6 +202,7 @@ fun PdfPageView(
                             }
                             val change = event.changes.firstOrNull { it.id == pointerId }
                             if (change == null || !change.pressed) {
+                                change?.consume()
                                 liftedPos = change?.position ?: down.position
                                 break
                             }
@@ -258,6 +259,7 @@ fun PdfPageView(
                             if (event.changes.count { it.pressed } > 1) break
                             val change = event.changes.firstOrNull { it.id == secondDown.id } ?: break
                             if (!change.pressed) {
+                                change.consume()
                                 secondUpPos = change.position
                                 break
                             }

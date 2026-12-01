@@ -8,6 +8,7 @@ import android.graphics.Point
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -393,10 +394,7 @@ fun PdfViewerScreen(
                         state = lazyListState,
                         userScrollEnabled = !isDraggingHandle,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            top = if (isFullscreen) 16.dp else 76.dp,
-                            bottom = 16.dp
-                        ),
+                        contentPadding = PaddingValues(top = 76.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(pageCount, key = { it }) { index ->
@@ -409,10 +407,7 @@ fun PdfViewerScreen(
                         userScrollEnabled = !isDraggingHandle,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(
-                                top = if (isFullscreen) 16.dp else 76.dp,
-                                bottom = 16.dp
-                            )
+                            .padding(top = 76.dp, bottom = 16.dp)
                     ) { pageIndex ->
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -427,8 +422,10 @@ fun PdfViewerScreen(
             // Floating, Rounded, Thinner Top Bar (Slides in/out)
             AnimatedVisibility(
                 visible = !isFullscreen,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                enter = slideInVertically(animationSpec = tween(180), initialOffsetY = { -it }) +
+                    fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180), targetOffsetY = { -it }) +
+                    fadeOut(animationSpec = tween(150)),
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
                 KoalaFloatingTopBar(
@@ -564,8 +561,8 @@ fun PdfViewerScreen(
             // Floating Page Badge in Fullscreen mode
             AnimatedVisibility(
                 visible = isFullscreen && activeSelection == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = fadeIn(animationSpec = tween(180)),
+                exit = fadeOut(animationSpec = tween(150)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
