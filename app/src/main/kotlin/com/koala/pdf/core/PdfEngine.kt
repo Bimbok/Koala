@@ -3,6 +3,7 @@ package com.koala.pdf.core
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Point
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -31,6 +32,7 @@ class PdfEngine(
 
     private val cache: LruCache<Int, Bitmap>
     private val pageInfoCache = mutableMapOf<Int, PdfPageInfo>()
+    private val pageLinksCache = mutableMapOf<Int, PdfPageLinks>()
 
     var pageCount: Int = 0
         private set
@@ -149,6 +151,7 @@ class PdfEngine(
                 rend.openPage(pageIndex).use { page ->
                     val rawWidth = page.width
                     val rawHeight = page.height
+                    pageInfoCache.putIfAbsent(pageIndex, PdfPageInfo(pageIndex, rawWidth, rawHeight))
 
                     // Calculate target dimensions keeping aspect ratio
                     val effectiveWidth = targetWidthPx.coerceIn(rawWidth, 2400)
@@ -180,6 +183,82 @@ class PdfEngine(
         }
     }
 
+    suspend fun getPageLinks(pageIndex: Int): PdfPageLinks = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 35 || !isInitialized || pageIndex < 0 || pageIndex >= pageCount) {
+            return@withContext PdfPageLinks()
+        }
+
+        renderMutex.withLock {
+            pageLinksCache[pageIndex]?.let { return@withLock it }
+            val rend = renderer ?: return@withLock PdfPageLinks()
+            if (pageIndex < 0 || pageIndex >= pageCount) return@withLock PdfPageLinks()
+
+            try {
+                rend.openPage(pageIndex).use { page ->
+                    val links = PdfNativeContentHelper.getPageLinks(page)
+                    pageLinksCache[pageIndex] = links
+                    links
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                PdfPageLinks()
+            }
+        }
+    }
+
+    suspend fun selectText(
+        pageIndex: Int,
+        startPoint: Point,
+        stopPoint: Point,
+        startIndex: Int = -1,
+        stopIndex: Int = -1
+    ): PdfTextSelection? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 35 || !isInitialized || pageIndex < 0 || pageIndex >= pageCount) {
+            return@withContext null
+        }
+
+        renderMutex.withLock {
+            val rend = renderer ?: return@withLock null
+            if (pageIndex < 0 || pageIndex >= pageCount) return@withLock null
+
+            try {
+                rend.openPage(pageIndex).use { page ->
+                    PdfNativeContentHelper.selectText(
+                        page = page,
+                        pageIndex = pageIndex,
+                        startPoint = startPoint,
+                        stopPoint = stopPoint,
+                        startIndex = startIndex,
+                        stopIndex = stopIndex
+                    )
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+        }
+    }
+
+    suspend fun selectAllTextOnPage(pageIndex: Int): PdfTextSelection? = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < 35 || !isInitialized || pageIndex < 0 || pageIndex >= pageCount) {
+            return@withContext null
+        }
+
+        renderMutex.withLock {
+            val rend = renderer ?: return@withLock null
+            if (pageIndex < 0 || pageIndex >= pageCount) return@withLock null
+
+            try {
+                rend.openPage(pageIndex).use { page ->
+                    PdfNativeContentHelper.selectAllText(page, pageIndex)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+        }
+    }
+
     override fun close() {
         closeInternal()
     }
@@ -188,6 +267,7 @@ class PdfEngine(
         try {
             cache.evictAll()
             pageInfoCache.clear()
+            pageLinksCache.clear()
             renderer?.close()
             renderer = null
             pfd?.close()

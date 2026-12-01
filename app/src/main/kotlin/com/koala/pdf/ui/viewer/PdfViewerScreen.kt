@@ -1,5 +1,11 @@
 package com.koala.pdf.ui.viewer
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Point
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -30,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +44,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,24 +55,41 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfEngine
 import com.koala.pdf.core.PdfInitResult
+import com.koala.pdf.core.PdfTextSelection
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
+import com.koala.pdf.ui.components.KoalaTopBarIconButton
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+private data class SelectionDragRequest(
+    val pageIndex: Int,
+    val startPoint: Point,
+    val stopPoint: Point,
+    val startIndex: Int = -1,
+    val stopIndex: Int = -1
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,6 +119,20 @@ fun PdfViewerScreen(
     // Zoom and pan states
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+
+    // Selection and link navigation states
+    var activeSelection by remember { mutableStateOf<PdfTextSelection?>(null) }
+    var isDraggingHandle by remember { mutableStateOf(false) }
+    val isDraggingHandleState by rememberUpdatedState(isDraggingHandle)
+    var containerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val selectionDragFlow = remember {
+        MutableSharedFlow<SelectionDragRequest>(
+            replay = 0,
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST
+        )
+    }
 
     // Scroll states
     val lazyListState = rememberLazyListState()
@@ -145,8 +185,27 @@ fun PdfViewerScreen(
         }
     }
 
+    LaunchedEffect(engine, isReady) {
+        val eng = engine ?: return@LaunchedEffect
+        if (!isReady) return@LaunchedEffect
+        selectionDragFlow.collect { req ->
+            val updated = eng.selectText(
+                pageIndex = req.pageIndex,
+                startPoint = req.startPoint,
+                stopPoint = req.stopPoint,
+                startIndex = req.startIndex,
+                stopIndex = req.stopIndex
+            )
+            if (updated != null) {
+                activeSelection = updated
+            }
+        }
+    }
+
     BackHandler {
-        if (isFullscreen) {
+        if (activeSelection != null) {
+            activeSelection = null
+        } else if (isFullscreen) {
             isFullscreen = false
         } else {
             onBack()
@@ -154,6 +213,7 @@ fun PdfViewerScreen(
     }
 
     fun jumpToPage(targetPage: Int) {
+        activeSelection = null
         val clamped = targetPage.coerceIn(1, pageCount.coerceAtLeast(1))
         scope.launch {
             if (viewMode == PdfViewMode.CONTINUOUS) {
@@ -161,6 +221,30 @@ fun PdfViewerScreen(
             } else {
                 pagerState.scrollToPage(clamped - 1)
             }
+        }
+    }
+
+    fun handleDoubleTap(pageCoords: LayoutCoordinates?, localTapOffset: Offset) {
+        if (scale > 1.1f) {
+            scale = 1f
+            offset = Offset.Zero
+        } else {
+            val cCoords = containerCoordinates
+            val tapInContainer = if (
+                cCoords != null && pageCoords != null &&
+                cCoords.isAttached && pageCoords.isAttached
+            ) {
+                cCoords.localPositionOf(pageCoords, localTapOffset)
+            } else {
+                Offset(containerSize.width / 2f, containerSize.height / 2f)
+            }
+            scale = 2.5f
+            val maxOffsetX = (containerSize.width * (2.5f - 1f)) / 2f
+            val maxOffsetY = (containerSize.height * (2.5f - 1f)) / 2f
+            offset = Offset(
+                x = ((containerSize.width / 2f - tapInContainer.x) * 1.5f).coerceIn(-maxOffsetX, maxOffsetX),
+                y = ((containerSize.height / 2f - tapInContainer.y) * 1.5f).coerceIn(-maxOffsetY, maxOffsetY)
+            )
         }
     }
 
@@ -200,32 +284,66 @@ fun PdfViewerScreen(
 
         val activeEngine = engine ?: return@Surface
 
+        val onExternalLink: (android.net.Uri) -> Unit = { uri ->
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } catch (_: Exception) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Unable to open link")
+                }
+            }
+        }
+
+        val onGotoLink: (Int) -> Unit = { targetPageIndex ->
+            jumpToPage(targetPageIndex + 1)
+        }
+
+        val onLongPressSelect: (Int, Point) -> Unit = { pageIdx, point ->
+            if (Build.VERSION.SDK_INT < 35) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Direct text selection requires Android 15 or higher")
+                }
+            } else {
+                scope.launch {
+                    val sel = activeEngine.selectText(pageIdx, point, point)
+                    if (sel != null) {
+                        activeSelection = sel
+                    }
+                }
+            }
+        }
+
+        val onUpdateSelection: (Int, Point, Point, Int, Int) -> Unit = { pageIdx, startPt, stopPt, startIdx, stopIdx ->
+            selectionDragFlow.tryEmit(
+                SelectionDragRequest(
+                    pageIndex = pageIdx,
+                    startPoint = startPt,
+                    stopPoint = stopPt,
+                    startIndex = startIdx,
+                    stopIndex = stopIdx
+                )
+            )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { containerSize = it }
+                .onGloballyPositioned { containerCoordinates = it }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = {
-                            // Single tap toggles full screen immersive mode
-                            isFullscreen = !isFullscreen
-                        },
-                        onDoubleTap = { tapOffset ->
-                            // Double tap toggles zoom
-                            if (scale > 1.1f) {
-                                scale = 1f
-                                offset = Offset.Zero
+                            if (activeSelection != null) {
+                                activeSelection = null
                             } else {
-                                scale = 2.5f
-                                offset = Offset(
-                                    x = (size.width / 2f - tapOffset.x) * 1.5f,
-                                    y = (size.height / 2f - tapOffset.y) * 1.5f
-                                )
+                                isFullscreen = !isFullscreen
                             }
                         }
                     )
                 }
                 .pointerInput(Unit) {
                     detectTransformGestures { _, pan, zoom, _ ->
+                        if (isDraggingHandleState) return@detectTransformGestures
                         val newScale = (scale * zoom).coerceIn(1f, 5f)
                         scale = newScale
                         if (newScale > 1f) {
@@ -242,6 +360,24 @@ fun PdfViewerScreen(
                 }
         ) {
             // PDF Pages Viewport
+            @Composable
+            fun PageContent(index: Int) {
+                PdfPageView(
+                    engine = activeEngine,
+                    pageIndex = index,
+                    colorMode = colorMode,
+                    activeSelection = activeSelection,
+                    onPageTap = { isFullscreen = !isFullscreen },
+                    onPageDoubleTap = ::handleDoubleTap,
+                    onExternalLinkClick = onExternalLink,
+                    onGotoLinkClick = onGotoLink,
+                    onLongPressSelect = onLongPressSelect,
+                    onUpdateSelection = onUpdateSelection,
+                    onClearSelection = { activeSelection = null },
+                    onSelectionDragStateChange = { dragging -> isDraggingHandle = dragging }
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -255,6 +391,7 @@ fun PdfViewerScreen(
                 if (viewMode == PdfViewMode.CONTINUOUS) {
                     LazyColumn(
                         state = lazyListState,
+                        userScrollEnabled = !isDraggingHandle,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             top = if (isFullscreen) 16.dp else 76.dp,
@@ -263,16 +400,13 @@ fun PdfViewerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(pageCount, key = { it }) { index ->
-                            PdfPageView(
-                                engine = activeEngine,
-                                pageIndex = index,
-                                colorMode = colorMode
-                            )
+                            PageContent(index)
                         }
                     }
                 } else {
                     HorizontalPager(
                         state = pagerState,
+                        userScrollEnabled = !isDraggingHandle,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
@@ -284,11 +418,7 @@ fun PdfViewerScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            PdfPageView(
-                                engine = activeEngine,
-                                pageIndex = pageIndex,
-                                colorMode = colorMode
-                            )
+                            PageContent(pageIndex)
                         }
                     }
                 }
@@ -306,77 +436,134 @@ fun PdfViewerScreen(
                     subtitle = "$currentPage / $pageCount",
                     onBack = onBack,
                     actions = {
-                        // Jump to page
-                        IconButton(
-                            onClick = { showJumpDialog = true },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_jump_to_page),
-                                contentDescription = "Jump to page",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // View mode toggle (Continuous vs Paged)
-                        IconButton(
+                        KoalaTopBarIconButton(
+                            iconRes = R.drawable.ic_jump_to_page,
+                            contentDescription = "Jump to page",
+                            onClick = { showJumpDialog = true }
+                        )
+                        KoalaTopBarIconButton(
+                            iconRes = if (viewMode == PdfViewMode.CONTINUOUS) R.drawable.ic_view_carousel else R.drawable.ic_view_stream,
+                            contentDescription = "Toggle view mode",
                             onClick = {
                                 val current = currentPage
+                                activeSelection = null
                                 viewMode = if (viewMode == PdfViewMode.CONTINUOUS) {
                                     PdfViewMode.PAGED
                                 } else {
                                     PdfViewMode.CONTINUOUS
                                 }
                                 jumpToPage(current)
-                            },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(
-                                    if (viewMode == PdfViewMode.CONTINUOUS) R.drawable.ic_view_carousel
-                                    else R.drawable.ic_view_stream
-                                ),
-                                contentDescription = "Toggle view mode",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Color mode toggle (Normal -> Night -> Sepia)
-                        IconButton(
+                            }
+                        )
+                        KoalaTopBarIconButton(
+                            iconRes = R.drawable.ic_contrast,
+                            contentDescription = "Reading theme: ${colorMode.label}",
                             onClick = {
                                 colorMode = when (colorMode) {
                                     PdfColorMode.NORMAL -> PdfColorMode.NIGHT
                                     PdfColorMode.NIGHT -> PdfColorMode.SEPIA
                                     PdfColorMode.SEPIA -> PdfColorMode.NORMAL
                                 }
-                            },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_contrast),
-                                contentDescription = "Reading theme: ${colorMode.label}",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // Document info
-                        IconButton(
-                            onClick = { showInfoSheet = true },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_info),
-                                contentDescription = "Document Info",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                            }
+                        )
+                        KoalaTopBarIconButton(
+                            iconRes = R.drawable.ic_info,
+                            contentDescription = "Document Info",
+                            onClick = { showInfoSheet = true }
+                        )
                     }
                 )
             }
 
+            // Floating Selection Action Pill (Copy / Select All / Clear)
+            AnimatedVisibility(
+                visible = activeSelection != null,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 8.dp,
+                    tonalElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                val selection = activeSelection ?: return@FilledTonalButton
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Selected PDF text", selection.selectedText))
+                                activeSelection = null
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Copied to clipboard")
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_content_copy),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Copy",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        TextButton(
+                            onClick = {
+                                val targetPageIndex = activeSelection?.pageIndex ?: (currentPage - 1)
+                                scope.launch {
+                                    val allSel = activeEngine.selectAllTextOnPage(targetPageIndex)
+                                    if (allSel != null) {
+                                        activeSelection = allSel
+                                    } else {
+                                        snackbarHostState.showSnackbar("Unable to select all text on this page")
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_select_all),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Select All",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { activeSelection = null },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = "Clear selection",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Floating Page Badge in Fullscreen mode
             AnimatedVisibility(
-                visible = isFullscreen,
+                visible = isFullscreen && activeSelection == null,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier

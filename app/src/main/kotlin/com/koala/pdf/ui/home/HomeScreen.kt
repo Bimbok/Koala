@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +44,13 @@ import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.ui.components.KoalaUtilityCard
+
+private data class HomeUtilityOption(
+    val title: String,
+    val description: String,
+    val iconRes: Int,
+    val onClick: () -> Unit
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -179,63 +186,20 @@ fun HomeScreen(
                 )
             }
 
-            // PDF Merger Utility Option
-            item {
+            val utilities = listOf(
+                HomeUtilityOption("Merge PDFs", "Combine multiple PDF documents into a single file", R.drawable.ic_merge, onNavigateToMerger),
+                HomeUtilityOption("Image to PDF", "Convert photos and pictures into a clean PDF document", R.drawable.ic_image, onNavigateToImageToPdf),
+                HomeUtilityOption("Compress PDF", "Reduce and optimize PDF file size with custom presets", R.drawable.ic_compress, onNavigateToCompressor),
+                HomeUtilityOption("Reorder & Rotate Pages", "Rearrange, rotate (90°/180°/270°), or remove pages", R.drawable.ic_pages, onNavigateToReorder),
+                HomeUtilityOption("Remove Password", "Unlock and save a password-free copy of your PDF", R.drawable.ic_lock_open, onNavigateToRemovePassword),
+                HomeUtilityOption("Protect with Password", "Encrypt your PDF document with a secure password", R.drawable.ic_lock, onNavigateToProtectPdf)
+            )
+            items(utilities) { option ->
                 KoalaUtilityCard(
-                    title = "Merge PDFs",
-                    description = "Combine multiple PDF documents into a single file",
-                    iconRes = R.drawable.ic_merge,
-                    onClick = onNavigateToMerger
-                )
-            }
-
-            // Image to PDF Utility Option
-            item {
-                KoalaUtilityCard(
-                    title = "Image to PDF",
-                    description = "Convert photos and pictures into a clean PDF document",
-                    iconRes = R.drawable.ic_image,
-                    onClick = onNavigateToImageToPdf
-                )
-            }
-
-            // PDF Compressor Utility Option
-            item {
-                KoalaUtilityCard(
-                    title = "Compress PDF",
-                    description = "Reduce and optimize PDF file size with custom presets",
-                    iconRes = R.drawable.ic_compress,
-                    onClick = onNavigateToCompressor
-                )
-            }
-
-            // PDF Reorder & Rotate Pages Utility Option
-            item {
-                KoalaUtilityCard(
-                    title = "Reorder & Rotate Pages",
-                    description = "Rearrange, rotate (90°/180°/270°), or remove pages",
-                    iconRes = R.drawable.ic_pages,
-                    onClick = onNavigateToReorder
-                )
-            }
-
-            // Remove Password Utility Option
-            item {
-                KoalaUtilityCard(
-                    title = "Remove Password",
-                    description = "Unlock and save a password-free copy of your PDF",
-                    iconRes = R.drawable.ic_lock_open,
-                    onClick = onNavigateToRemovePassword
-                )
-            }
-
-            // Protect with Password Utility Option
-            item {
-                KoalaUtilityCard(
-                    title = "Protect with Password",
-                    description = "Encrypt your PDF document with a secure password",
-                    iconRes = R.drawable.ic_lock,
-                    onClick = onNavigateToProtectPdf
+                    title = option.title,
+                    description = option.description,
+                    iconRes = option.iconRes,
+                    onClick = option.onClick
                 )
             }
         }

@@ -50,6 +50,7 @@ import com.koala.pdf.ui.components.KoalaFloatingTopBar
 import com.koala.pdf.ui.components.KoalaProgressDialog
 import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
+import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
 import kotlinx.coroutines.launch
 
@@ -144,19 +145,14 @@ fun ImageToPdfScreen(
                 onBack = onBack,
                 actions = {
                     if (imageItems.isNotEmpty()) {
-                        IconButton(
+                        KoalaTopBarIconButton(
+                            iconRes = R.drawable.ic_close,
+                            contentDescription = "Clear All",
                             onClick = {
                                 imageItems.forEach { it.file.delete() }
                                 imageItems.clear()
-                            },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = "Clear All",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             )
