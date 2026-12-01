@@ -57,7 +57,9 @@ private data class HomeUtilityOption(
 fun HomeScreen(
     onOpenDocument: (PdfDocumentSource) -> Unit,
     onNavigateToMerger: () -> Unit,
+    onNavigateToSplit: () -> Unit,
     onNavigateToImageToPdf: () -> Unit,
+    onNavigateToPdfToImage: () -> Unit,
     onNavigateToCompressor: () -> Unit,
     onNavigateToReorder: () -> Unit,
     onNavigateToRemovePassword: () -> Unit,
@@ -188,7 +190,9 @@ fun HomeScreen(
 
             val utilities = listOf(
                 HomeUtilityOption("Merge PDFs", "Combine multiple PDF documents into a single file", R.drawable.ic_merge, onNavigateToMerger),
+                HomeUtilityOption("Split PDF", "Extract page ranges or split into separate PDF files", R.drawable.ic_split, onNavigateToSplit),
                 HomeUtilityOption("Image to PDF", "Convert photos and pictures into a clean PDF document", R.drawable.ic_image, onNavigateToImageToPdf),
+                HomeUtilityOption("PDF to Image", "Export PDF pages as crisp PNG or JPEG images", R.drawable.ic_photo_library, onNavigateToPdfToImage),
                 HomeUtilityOption("Compress PDF", "Reduce and optimize PDF file size with custom presets", R.drawable.ic_compress, onNavigateToCompressor),
                 HomeUtilityOption("Reorder & Rotate Pages", "Rearrange, rotate (90°/180°/270°), or remove pages", R.drawable.ic_pages, onNavigateToReorder),
                 HomeUtilityOption("Remove Password", "Unlock and save a password-free copy of your PDF", R.drawable.ic_lock_open, onNavigateToRemovePassword),

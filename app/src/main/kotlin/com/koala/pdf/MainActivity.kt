@@ -18,21 +18,30 @@ import com.koala.pdf.ui.compressor.PdfCompressorScreen
 import com.koala.pdf.ui.home.HomeScreen
 import com.koala.pdf.ui.imagetopdf.ImageToPdfScreen
 import com.koala.pdf.ui.merger.PdfMergerScreen
+import com.koala.pdf.ui.pdftoimage.PdfToImageScreen
 import com.koala.pdf.ui.reorder.PdfPageReorderScreen
 import com.koala.pdf.ui.security.ProtectPdfScreen
 import com.koala.pdf.ui.security.RemovePasswordScreen
+import com.koala.pdf.ui.split.PdfSplitScreen
 import com.koala.pdf.ui.theme.KoalaTheme
 import com.koala.pdf.ui.viewer.PdfViewerScreen
+
+private enum class ActiveUtilityScreen {
+    HOME,
+    MERGER,
+    SPLIT,
+    IMAGE_TO_PDF,
+    PDF_TO_IMAGE,
+    COMPRESSOR,
+    REORDER,
+    REMOVE_PASSWORD,
+    PROTECT_PDF
+}
 
 class MainActivity : ComponentActivity() {
 
     private var activeDocumentSource by mutableStateOf<PdfDocumentSource?>(null)
-    private var isMergerOpen by mutableStateOf(false)
-    private var isImageToPdfOpen by mutableStateOf(false)
-    private var isCompressorOpen by mutableStateOf(false)
-    private var isReorderOpen by mutableStateOf(false)
-    private var isRemovePasswordOpen by mutableStateOf(false)
-    private var isProtectPdfOpen by mutableStateOf(false)
+    private var activeScreen by mutableStateOf(ActiveUtilityScreen.HOME)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,83 +57,61 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val currentDoc = activeDocumentSource
+                    val openResultInViewer: (PdfDocumentSource) -> Unit = { source ->
+                        activeScreen = ActiveUtilityScreen.HOME
+                        activeDocumentSource = source
+                    }
+
                     if (currentDoc != null) {
                         PdfViewerScreen(
                             source = currentDoc,
                             onBack = { activeDocumentSource = null }
                         )
-                    } else if (isMergerOpen) {
-                        PdfMergerScreen(
-                            onBack = { isMergerOpen = false },
-                            onOpenMergedDocument = { source ->
-                                isMergerOpen = false
-                                activeDocumentSource = source
-                            }
-                        )
-                    } else if (isImageToPdfOpen) {
-                        ImageToPdfScreen(
-                            onBack = { isImageToPdfOpen = false },
-                            onOpenConvertedDocument = { source ->
-                                isImageToPdfOpen = false
-                                activeDocumentSource = source
-                            }
-                        )
-                    } else if (isCompressorOpen) {
-                        PdfCompressorScreen(
-                            onBack = { isCompressorOpen = false },
-                            onOpenCompressedDocument = { source ->
-                                isCompressorOpen = false
-                                activeDocumentSource = source
-                            }
-                        )
-                    } else if (isReorderOpen) {
-                        PdfPageReorderScreen(
-                            onBack = { isReorderOpen = false },
-                            onOpenModifiedDocument = { source ->
-                                isReorderOpen = false
-                                activeDocumentSource = source
-                            }
-                        )
-                    } else if (isRemovePasswordOpen) {
-                        RemovePasswordScreen(
-                            onBack = { isRemovePasswordOpen = false },
-                            onOpenDecryptedDocument = { source ->
-                                isRemovePasswordOpen = false
-                                activeDocumentSource = source
-                            }
-                        )
-                    } else if (isProtectPdfOpen) {
-                        ProtectPdfScreen(
-                            onBack = { isProtectPdfOpen = false },
-                            onOpenProtectedDocument = { source ->
-                                isProtectPdfOpen = false
-                                activeDocumentSource = source
-                            }
-                        )
                     } else {
-                        HomeScreen(
-                            onOpenDocument = { source ->
-                                activeDocumentSource = source
-                            },
-                            onNavigateToMerger = {
-                                isMergerOpen = true
-                            },
-                            onNavigateToImageToPdf = {
-                                isImageToPdfOpen = true
-                            },
-                            onNavigateToCompressor = {
-                                isCompressorOpen = true
-                            },
-                            onNavigateToReorder = {
-                                isReorderOpen = true
-                            },
-                            onNavigateToRemovePassword = {
-                                isRemovePasswordOpen = true
-                            },
-                            onNavigateToProtectPdf = {
-                                isProtectPdfOpen = true
-                            }
-                        )
+                        when (activeScreen) {
+                            ActiveUtilityScreen.HOME -> HomeScreen(
+                                onOpenDocument = { activeDocumentSource = it },
+                                onNavigateToMerger = { activeScreen = ActiveUtilityScreen.MERGER },
+                                onNavigateToSplit = { activeScreen = ActiveUtilityScreen.SPLIT },
+                                onNavigateToImageToPdf = { activeScreen = ActiveUtilityScreen.IMAGE_TO_PDF },
+                                onNavigateToPdfToImage = { activeScreen = ActiveUtilityScreen.PDF_TO_IMAGE },
+                                onNavigateToCompressor = { activeScreen = ActiveUtilityScreen.COMPRESSOR },
+                                onNavigateToReorder = { activeScreen = ActiveUtilityScreen.REORDER },
+                                onNavigateToRemovePassword = { activeScreen = ActiveUtilityScreen.REMOVE_PASSWORD },
+                                onNavigateToProtectPdf = { activeScreen = ActiveUtilityScreen.PROTECT_PDF }
+                            )
+                            ActiveUtilityScreen.MERGER -> PdfMergerScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenMergedDocument = openResultInViewer
+                            )
+                            ActiveUtilityScreen.SPLIT -> PdfSplitScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenExtractedDocument = openResultInViewer
+                            )
+                            ActiveUtilityScreen.IMAGE_TO_PDF -> ImageToPdfScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenConvertedDocument = openResultInViewer
+                            )
+                            ActiveUtilityScreen.PDF_TO_IMAGE -> PdfToImageScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME }
+                            )
+                            ActiveUtilityScreen.COMPRESSOR -> PdfCompressorScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenCompressedDocument = openResultInViewer
+                            )
+                            ActiveUtilityScreen.REORDER -> PdfPageReorderScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenModifiedDocument = openResultInViewer
+                            )
+                            ActiveUtilityScreen.REMOVE_PASSWORD -> RemovePasswordScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenDecryptedDocument = openResultInViewer
+                            )
+                            ActiveUtilityScreen.PROTECT_PDF -> ProtectPdfScreen(
+                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
+                                onOpenProtectedDocument = openResultInViewer
+                            )
+                        }
                     }
                 }
             }
@@ -140,8 +127,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val uri: Uri? = intent?.data
         if (uri != null) {
-            val source = PdfDocumentSource.FromUri.create(this, uri)
-            activeDocumentSource = source
+            activeDocumentSource = PdfDocumentSource.FromUri.create(this, uri)
         }
     }
 }

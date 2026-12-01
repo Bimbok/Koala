@@ -2,6 +2,7 @@ package com.koala.pdf.core
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 
 fun Uri.queryFileNameAndSize(context: Context, defaultName: String = "file"): Pair<String, Long> {
@@ -20,4 +21,19 @@ fun Uri.queryFileNameAndSize(context: Context, defaultName: String = "file"): Pa
         name = lastPathSegment ?: defaultName
     }
     return Pair(name, size)
+}
+
+fun createDocumentInTree(
+    context: Context,
+    treeUri: Uri,
+    mimeType: String,
+    displayName: String
+): Uri? {
+    return try {
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+        DocumentsContract.createDocument(context.contentResolver, parentDocUri, mimeType, displayName)
+    } catch (_: Exception) {
+        null
+    }
 }

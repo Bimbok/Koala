@@ -77,39 +77,13 @@ object PdfPageModifier {
                 PdfRenderer(pfd).use { renderer ->
                     for ((index, item) in pages.withIndex()) {
                         if (item.originalIndex < 0 || item.originalIndex >= renderer.pageCount) continue
-
-                        renderer.openPage(item.originalIndex).use { page ->
-                            val origW = page.width
-                            val origH = page.height
-
-                            val isRotated90or270 = (item.rotationDegrees % 180) != 0
-                            val finalPageW = if (isRotated90or270) origH else origW
-                            val finalPageH = if (isRotated90or270) origW else origH
-
-                            val scale = 1.5f
-                            val rw = (origW * scale).roundToInt()
-                            val rh = (origH * scale).roundToInt()
-
-                            val rawBitmap = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
-                            rawBitmap.eraseColor(Color.WHITE)
-                            page.render(rawBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-
-                            val finalBitmap: Bitmap
-                            if (item.rotationDegrees != 0) {
-                                val matrix = Matrix().apply { postRotate(item.rotationDegrees.toFloat()) }
-                                finalBitmap = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-                                rawBitmap.recycle()
-                            } else {
-                                finalBitmap = rawBitmap
-                            }
-
-                            val pageInfo = PdfDocument.PageInfo.Builder(finalPageW, finalPageH, index + 1).create()
-                            val docPage = pdfDocument.startPage(pageInfo)
-                            docPage.canvas.drawBitmap(finalBitmap, null, Rect(0, 0, finalPageW, finalPageH), null)
-                            pdfDocument.finishPage(docPage)
-
-                            finalBitmap.recycle()
-                        }
+                        renderPageIntoDocument(
+                            renderer = renderer,
+                            pageIndex = item.originalIndex,
+                            outputPageNumber = index + 1,
+                            rotationDegrees = item.rotationDegrees,
+                            pdfDocument = pdfDocument
+                        )
                         onProgress(index + 1, pages.size)
                     }
                 }
@@ -125,6 +99,42 @@ object PdfPageModifier {
         } catch (e: Exception) {
             e.printStackTrace()
             Result.failure(e)
+        }
+    }
+
+    internal fun renderPageIntoDocument(
+        renderer: PdfRenderer,
+        pageIndex: Int,
+        outputPageNumber: Int,
+        rotationDegrees: Int = 0,
+        pdfDocument: PdfDocument
+    ) {
+        renderer.openPage(pageIndex).use { page ->
+            val origW = page.width
+            val origH = page.height
+            val isRotated90or270 = (rotationDegrees % 180) != 0
+            val finalPageW = if (isRotated90or270) origH else origW
+            val finalPageH = if (isRotated90or270) origW else origH
+
+            val scale = 1.5f
+            val rawBitmap = Bitmap.createBitmap((origW * scale).roundToInt(), (origH * scale).roundToInt(), Bitmap.Config.ARGB_8888)
+            rawBitmap.eraseColor(Color.WHITE)
+            page.render(rawBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+
+            val finalBitmap = if (rotationDegrees != 0) {
+                val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+                Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true).also {
+                    rawBitmap.recycle()
+                }
+            } else {
+                rawBitmap
+            }
+
+            val pageInfo = PdfDocument.PageInfo.Builder(finalPageW, finalPageH, outputPageNumber).create()
+            val docPage = pdfDocument.startPage(pageInfo)
+            docPage.canvas.drawBitmap(finalBitmap, null, Rect(0, 0, finalPageW, finalPageH), null)
+            pdfDocument.finishPage(docPage)
+            finalBitmap.recycle()
         }
     }
 }
