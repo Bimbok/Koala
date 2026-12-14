@@ -47,6 +47,7 @@ import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
+import com.koala.pdf.ui.components.KoalaImageThumbnail
 import com.koala.pdf.ui.components.KoalaProgressDialog
 import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
@@ -259,6 +260,12 @@ fun ImageToPdfScreen(
                         onRemove = {
                             val removed = imageItems.removeAt(index)
                             removed.file.delete()
+                        },
+                        thumbnail = {
+                            KoalaImageThumbnail(
+                                file = item.file,
+                                modifier = Modifier.size(46.dp)
+                            )
                         }
                     )
                 }

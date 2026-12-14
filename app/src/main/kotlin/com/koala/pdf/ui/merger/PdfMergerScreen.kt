@@ -46,6 +46,7 @@ import com.koala.pdf.core.PdfMerger
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
+import com.koala.pdf.ui.components.KoalaPdfPageThumbnail
 import com.koala.pdf.ui.components.KoalaProgressDialog
 import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
@@ -251,7 +252,14 @@ fun PdfMergerScreen(
                             fileItems[index] = fileItems[index + 1]
                             fileItems[index + 1] = temp
                         },
-                        onRemove = { fileItems.removeAt(index) }
+                        onRemove = { fileItems.removeAt(index) },
+                        thumbnail = {
+                            KoalaPdfPageThumbnail(
+                                source = PdfDocumentSource.FromUri(item.uri, item.displayName, item.sizeBytes),
+                                pageIndex = 0,
+                                modifier = Modifier.size(40.dp, 54.dp)
+                            )
+                        }
                     )
                 }
             }

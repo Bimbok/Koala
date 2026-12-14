@@ -53,4 +53,33 @@ object PdfPageRangeParser {
         }
         return Result.success(indices.toList())
     }
+
+    /** Formats 0-based page indices into compact sorted 1-based ranges (e.g. "1-3, 5"). */
+    fun formatRanges(zeroBasedIndices: Collection<Int>): String {
+        if (zeroBasedIndices.isEmpty()) return ""
+        val sorted = zeroBasedIndices.distinct().sorted()
+        val parts = mutableListOf<String>()
+        var rangeStart = sorted.first()
+        var prev = rangeStart
+        for (i in 1 until sorted.size) {
+            val cur = sorted[i]
+            if (cur == prev + 1) {
+                prev = cur
+            } else {
+                parts.add(if (rangeStart == prev) "${rangeStart + 1}" else "${rangeStart + 1}-${prev + 1}")
+                rangeStart = cur
+                prev = cur
+            }
+        }
+        parts.add(if (rangeStart == prev) "${rangeStart + 1}" else "${rangeStart + 1}-${prev + 1}")
+        return parts.joinToString(", ")
+    }
+
+    fun togglePage(currentInput: String, pageIndex: Int, totalPages: Int): String {
+        val currentSet = parse(currentInput, totalPages).getOrNull()?.toMutableSet() ?: mutableSetOf()
+        if (!currentSet.add(pageIndex)) {
+            currentSet.remove(pageIndex)
+        }
+        return formatRanges(currentSet)
+    }
 }

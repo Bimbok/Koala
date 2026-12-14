@@ -59,9 +59,11 @@ fun HomeScreen(
     onNavigateToMerger: () -> Unit,
     onNavigateToSplit: () -> Unit,
     onNavigateToImageToPdf: () -> Unit,
+    onNavigateToAddImagesToPdf: () -> Unit,
     onNavigateToPdfToImage: () -> Unit,
     onNavigateToCompressor: () -> Unit,
     onNavigateToReorder: () -> Unit,
+    onNavigateToRemovePages: () -> Unit,
     onNavigateToRemovePassword: () -> Unit,
     onNavigateToProtectPdf: () -> Unit,
     modifier: Modifier = Modifier
@@ -192,9 +194,11 @@ fun HomeScreen(
                 HomeUtilityOption("Merge PDFs", "Combine multiple PDF documents into a single file", R.drawable.ic_merge, onNavigateToMerger),
                 HomeUtilityOption("Split PDF", "Extract page ranges or split into separate PDF files", R.drawable.ic_split, onNavigateToSplit),
                 HomeUtilityOption("Image to PDF", "Convert photos and pictures into a clean PDF document", R.drawable.ic_image, onNavigateToImageToPdf),
+                HomeUtilityOption("Add Images to PDF", "Insert photos at the start, end, or after any page", R.drawable.ic_add_to_photos, onNavigateToAddImagesToPdf),
                 HomeUtilityOption("PDF to Image", "Export PDF pages as crisp PNG or JPEG images", R.drawable.ic_photo_library, onNavigateToPdfToImage),
                 HomeUtilityOption("Compress PDF", "Reduce and optimize PDF file size with custom presets", R.drawable.ic_compress, onNavigateToCompressor),
                 HomeUtilityOption("Reorder & Rotate Pages", "Rearrange, rotate (90°/180°/270°), or remove pages", R.drawable.ic_pages, onNavigateToReorder),
+                HomeUtilityOption("Remove Pages", "Tap page thumbnails or ranges to delete pages", R.drawable.ic_delete_sweep, onNavigateToRemovePages),
                 HomeUtilityOption("Remove Password", "Unlock and save a password-free copy of your PDF", R.drawable.ic_lock_open, onNavigateToRemovePassword),
                 HomeUtilityOption("Protect with Password", "Encrypt your PDF document with a secure password", R.drawable.ic_lock, onNavigateToProtectPdf)
             )

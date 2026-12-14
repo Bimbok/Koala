@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +51,8 @@ import com.koala.pdf.core.queryFileNameAndSize
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
+import com.koala.pdf.ui.components.KoalaPagePreviewStrip
+import com.koala.pdf.ui.components.KoalaPdfPageThumbnail
 import com.koala.pdf.ui.components.KoalaProgressDialog
 import com.koala.pdf.ui.components.KoalaRadioOptionCard
 import com.koala.pdf.ui.components.KoalaSelectedFileHeader
@@ -257,6 +260,15 @@ fun PdfSplitScreen(
                 }
             } else {
                 item {
+                    val activeSource = selectedSource!!
+                    val highlightedPages = remember(selectedMode, parsedRangeResult, pageCount) {
+                        if (selectedMode == SplitMode.EXTRACT_RANGE) {
+                            parsedRangeResult?.getOrNull()?.toSet().orEmpty()
+                        } else {
+                            (0 until pageCount).toSet()
+                        }
+                    }
+
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
@@ -264,11 +276,28 @@ fun PdfSplitScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                         )
                     ) {
-                        KoalaSelectedFileHeader(
-                            title = selectedSource!!.displayName,
-                            subtitle = "$pageCount pages • ${formatFileSize(selectedSource!!.sizeBytes)}",
-                            modifier = Modifier.padding(16.dp)
-                        )
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            KoalaSelectedFileHeader(
+                                title = activeSource.displayName,
+                                subtitle = "$pageCount pages • ${formatFileSize(activeSource.sizeBytes)}",
+                                thumbnail = {
+                                    KoalaPdfPageThumbnail(
+                                        source = activeSource,
+                                        pageIndex = 0,
+                                        modifier = Modifier.size(42.dp, 56.dp)
+                                    )
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            KoalaPagePreviewStrip(
+                                source = activeSource,
+                                pageCount = pageCount,
+                                highlightedPages = highlightedPages,
+                                onPageClick = if (selectedMode == SplitMode.EXTRACT_RANGE) {
+                                    { pageIdx -> rangeText = PdfPageRangeParser.togglePage(rangeText, pageIdx, pageCount) }
+                                } else null
+                            )
+                        }
                     }
                 }
 

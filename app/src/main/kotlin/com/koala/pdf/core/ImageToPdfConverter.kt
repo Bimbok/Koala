@@ -70,51 +70,9 @@ object ImageToPdfConverter {
 
         try {
             for ((index, item) in images.withIndex()) {
-                val bitmap = decodeSampledBitmapFromFile(item.file, maxDimension = 2048)
-                if (bitmap != null) {
-                    val a4Width = 595
-                    val a4Height = 842
-
-                    // Landscape or portrait based on image aspect ratio
-                    val isLandscape = bitmap.width > bitmap.height
-                    val pageWidth = if (isLandscape) a4Height else a4Width
-                    val pageHeight = if (isLandscape) a4Width else a4Height
-
+                if (appendImagePageToDocument(pdfDocument, pagesAdded + 1, item)) {
                     pagesAdded++
-                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pagesAdded).create()
-                    val page = pdfDocument.startPage(pageInfo)
-                    val canvas = page.canvas
-
-                    canvas.drawColor(Color.WHITE)
-
-                    val margin = 16f
-                    val availWidth = pageWidth - (margin * 2)
-                    val availHeight = pageHeight - (margin * 2)
-
-                    val imgAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
-                    val pageAspect = availWidth / availHeight
-
-                    val drawWidth: Float
-                    val drawHeight: Float
-
-                    if (imgAspect > pageAspect) {
-                        drawWidth = availWidth
-                        drawHeight = availWidth / imgAspect
-                    } else {
-                        drawHeight = availHeight
-                        drawWidth = availHeight * imgAspect
-                    }
-
-                    val left = margin + (availWidth - drawWidth) / 2f
-                    val top = margin + (availHeight - drawHeight) / 2f
-                    val destRect = RectF(left, top, left + drawWidth, top + drawHeight)
-
-                    canvas.drawBitmap(bitmap, null, destRect, null)
-                    pdfDocument.finishPage(page)
-
-                    bitmap.recycle()
                 }
-
                 onProgress(index + 1, total)
             }
 
@@ -139,7 +97,48 @@ object ImageToPdfConverter {
         }
     }
 
-    private fun decodeSampledBitmapFromFile(file: File, maxDimension: Int): Bitmap? {
+    internal fun appendImagePageToDocument(
+        pdfDocument: PdfDocument,
+        pageNumber: Int,
+        item: ImageItem
+    ): Boolean {
+        val bitmap = decodeSampledBitmapFromFile(item.file, maxDimension = 2048) ?: return false
+        val a4Width = 595
+        val a4Height = 842
+        val isLandscape = bitmap.width > bitmap.height
+        val pageWidth = if (isLandscape) a4Height else a4Width
+        val pageHeight = if (isLandscape) a4Width else a4Height
+
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+        canvas.drawColor(Color.WHITE)
+
+        val margin = 16f
+        val availWidth = pageWidth - (margin * 2)
+        val availHeight = pageHeight - (margin * 2)
+        val imgAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+        val pageAspect = availWidth / availHeight
+
+        val drawWidth: Float
+        val drawHeight: Float
+        if (imgAspect > pageAspect) {
+            drawWidth = availWidth
+            drawHeight = availWidth / imgAspect
+        } else {
+            drawHeight = availHeight
+            drawWidth = availHeight * imgAspect
+        }
+
+        val left = margin + (availWidth - drawWidth) / 2f
+        val top = margin + (availHeight - drawHeight) / 2f
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawWidth, top + drawHeight), null)
+        pdfDocument.finishPage(page)
+        bitmap.recycle()
+        return true
+    }
+
+    internal fun decodeSampledBitmapFromFile(file: File, maxDimension: Int): Bitmap? {
         if (!file.exists() || file.length() <= 0L) return null
         return try {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }

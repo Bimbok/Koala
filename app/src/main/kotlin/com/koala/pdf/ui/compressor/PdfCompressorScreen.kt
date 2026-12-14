@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -37,6 +38,7 @@ import com.koala.pdf.core.queryFileNameAndSize
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
+import com.koala.pdf.ui.components.KoalaPdfPageThumbnail
 import com.koala.pdf.ui.components.KoalaProgressDialog
 import com.koala.pdf.ui.components.KoalaRadioOptionCard
 import com.koala.pdf.ui.components.KoalaSelectedFileHeader
@@ -179,7 +181,14 @@ fun PdfCompressorScreen(
                         KoalaSelectedFileHeader(
                             title = selectedSource!!.displayName,
                             subtitle = "Original Size: ${formatFileSize(selectedSource!!.sizeBytes)}",
-                            modifier = Modifier.padding(16.dp)
+                            modifier = Modifier.padding(16.dp),
+                            thumbnail = {
+                                KoalaPdfPageThumbnail(
+                                    source = selectedSource!!,
+                                    pageIndex = 0,
+                                    modifier = Modifier.size(42.dp, 56.dp)
+                                )
+                            }
                         )
                     }
                 }

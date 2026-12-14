@@ -1,18 +1,29 @@
 package com.koala.pdf.ui.components
 
+import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,8 +44,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -44,6 +66,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
+import com.koala.pdf.core.PdfDocumentSource
+import com.koala.pdf.core.ThumbnailCache
+import java.io.File
 
 @Composable
 fun KoalaFloatingTopBar(
@@ -197,7 +222,9 @@ fun KoalaReorderableItemCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thumbnail: (@Composable () -> Unit)? = null,
+    extraActions: @Composable RowScope.() -> Unit = {}
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -212,18 +239,41 @@ fun KoalaReorderableItemCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "${index + 1}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+            if (thumbnail != null) {
+                Box {
+                    thumbnail()
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = (-4).dp, y = (-4).dp)
+                            .size(20.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "${index + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
             }
 
@@ -240,9 +290,13 @@ fun KoalaReorderableItemCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+
+            extraActions()
 
             IconButton(
                 onClick = onMoveUp,
@@ -471,18 +525,23 @@ fun KoalaSelectedFileHeader(
     title: String,
     subtitle: String,
     iconRes: Int = R.drawable.ic_folder_open,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thumbnail: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(28.dp)
-        )
+        if (thumbnail != null) {
+            thumbnail()
+        } else {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
+        }
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -596,6 +655,167 @@ fun KoalaRadioOptionCard(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun KoalaPdfPageThumbnail(
+    source: PdfDocumentSource,
+    pageIndex: Int,
+    modifier: Modifier = Modifier,
+    rotationDegrees: Float = 0f
+) {
+    val context = LocalContext.current
+    var bitmap by remember(source, pageIndex) {
+        mutableStateOf(ThumbnailCache.getCachedPdfThumbnail(source, pageIndex))
+    }
+
+    LaunchedEffect(source, pageIndex) {
+        if (bitmap == null || bitmap?.isRecycled == true) {
+            bitmap = ThumbnailCache.loadPdfThumbnail(context, source, pageIndex)
+        }
+    }
+
+    val animatedRotation by animateFloatAsState(
+        targetValue = rotationDegrees,
+        animationSpec = tween(durationMillis = 160),
+        label = "thumbnailRotation"
+    )
+
+    KoalaThumbnailFrame(
+        bitmap = bitmap,
+        contentDescription = "Page ${pageIndex + 1} preview",
+        backgroundColor = Color.White,
+        contentScale = ContentScale.Fit,
+        rotationDegrees = animatedRotation,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun KoalaImageThumbnail(
+    file: File,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(file) {
+        mutableStateOf(ThumbnailCache.getCachedImageThumbnail(file))
+    }
+
+    LaunchedEffect(file) {
+        if (bitmap == null || bitmap?.isRecycled == true) {
+            bitmap = ThumbnailCache.loadImageThumbnail(file)
+        }
+    }
+
+    KoalaThumbnailFrame(
+        bitmap = bitmap,
+        contentDescription = file.name,
+        backgroundColor = MaterialTheme.colorScheme.surfaceVariant,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun KoalaThumbnailFrame(
+    bitmap: Bitmap?,
+    contentDescription: String,
+    backgroundColor: Color,
+    contentScale: ContentScale,
+    modifier: Modifier = Modifier,
+    rotationDegrees: Float = 0f
+) {
+    val validBitmap = bitmap?.takeIf { !it.isRecycled }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (validBitmap != null) backgroundColor
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (validBitmap != null) {
+            Image(
+                bitmap = validBitmap.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = rotationDegrees }
+            )
+        }
+    }
+}
+
+@Composable
+fun KoalaPagePreviewStrip(
+    source: PdfDocumentSource,
+    pageCount: Int,
+    highlightedPages: Set<Int> = emptySet(),
+    onPageClick: ((Int) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    if (pageCount <= 0) return
+
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(pageCount, key = { it }) { pageIdx ->
+            val isHighlighted = pageIdx in highlightedPages
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(
+                    width = if (isHighlighted) 2.dp else 1.dp,
+                    color = if (isHighlighted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                ),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(78.dp)
+                    .then(
+                        if (onPageClick != null) Modifier.clickable { onPageClick(pageIdx) }
+                        else Modifier
+                    )
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    KoalaPdfPageThumbnail(
+                        source = source,
+                        pageIndex = pageIdx,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(topStart = 6.dp, bottomEnd = 6.dp),
+                        color = if (isHighlighted) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
+                        },
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    ) {
+                        Text(
+                            text = "${pageIdx + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isHighlighted) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
         }
     }

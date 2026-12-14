@@ -14,11 +14,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.koala.pdf.core.PdfDocumentSource
+import com.koala.pdf.ui.addimages.AddImagesToPdfScreen
 import com.koala.pdf.ui.compressor.PdfCompressorScreen
 import com.koala.pdf.ui.home.HomeScreen
 import com.koala.pdf.ui.imagetopdf.ImageToPdfScreen
 import com.koala.pdf.ui.merger.PdfMergerScreen
 import com.koala.pdf.ui.pdftoimage.PdfToImageScreen
+import com.koala.pdf.ui.removepages.RemovePagesScreen
 import com.koala.pdf.ui.reorder.PdfPageReorderScreen
 import com.koala.pdf.ui.security.ProtectPdfScreen
 import com.koala.pdf.ui.security.RemovePasswordScreen
@@ -31,9 +33,11 @@ private enum class ActiveUtilityScreen {
     MERGER,
     SPLIT,
     IMAGE_TO_PDF,
+    ADD_IMAGES_TO_PDF,
     PDF_TO_IMAGE,
     COMPRESSOR,
     REORDER,
+    REMOVE_PAGES,
     REMOVE_PASSWORD,
     PROTECT_PDF
 }
@@ -61,6 +65,7 @@ class MainActivity : ComponentActivity() {
                         activeScreen = ActiveUtilityScreen.HOME
                         activeDocumentSource = source
                     }
+                    val goHome = { activeScreen = ActiveUtilityScreen.HOME }
 
                     if (currentDoc != null) {
                         PdfViewerScreen(
@@ -74,43 +79,24 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToMerger = { activeScreen = ActiveUtilityScreen.MERGER },
                                 onNavigateToSplit = { activeScreen = ActiveUtilityScreen.SPLIT },
                                 onNavigateToImageToPdf = { activeScreen = ActiveUtilityScreen.IMAGE_TO_PDF },
+                                onNavigateToAddImagesToPdf = { activeScreen = ActiveUtilityScreen.ADD_IMAGES_TO_PDF },
                                 onNavigateToPdfToImage = { activeScreen = ActiveUtilityScreen.PDF_TO_IMAGE },
                                 onNavigateToCompressor = { activeScreen = ActiveUtilityScreen.COMPRESSOR },
                                 onNavigateToReorder = { activeScreen = ActiveUtilityScreen.REORDER },
+                                onNavigateToRemovePages = { activeScreen = ActiveUtilityScreen.REMOVE_PAGES },
                                 onNavigateToRemovePassword = { activeScreen = ActiveUtilityScreen.REMOVE_PASSWORD },
                                 onNavigateToProtectPdf = { activeScreen = ActiveUtilityScreen.PROTECT_PDF }
                             )
-                            ActiveUtilityScreen.MERGER -> PdfMergerScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenMergedDocument = openResultInViewer
-                            )
-                            ActiveUtilityScreen.SPLIT -> PdfSplitScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenExtractedDocument = openResultInViewer
-                            )
-                            ActiveUtilityScreen.IMAGE_TO_PDF -> ImageToPdfScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenConvertedDocument = openResultInViewer
-                            )
-                            ActiveUtilityScreen.PDF_TO_IMAGE -> PdfToImageScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME }
-                            )
-                            ActiveUtilityScreen.COMPRESSOR -> PdfCompressorScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenCompressedDocument = openResultInViewer
-                            )
-                            ActiveUtilityScreen.REORDER -> PdfPageReorderScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenModifiedDocument = openResultInViewer
-                            )
-                            ActiveUtilityScreen.REMOVE_PASSWORD -> RemovePasswordScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenDecryptedDocument = openResultInViewer
-                            )
-                            ActiveUtilityScreen.PROTECT_PDF -> ProtectPdfScreen(
-                                onBack = { activeScreen = ActiveUtilityScreen.HOME },
-                                onOpenProtectedDocument = openResultInViewer
-                            )
+                            ActiveUtilityScreen.MERGER -> PdfMergerScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.SPLIT -> PdfSplitScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.IMAGE_TO_PDF -> ImageToPdfScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.ADD_IMAGES_TO_PDF -> AddImagesToPdfScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.PDF_TO_IMAGE -> PdfToImageScreen(goHome)
+                            ActiveUtilityScreen.COMPRESSOR -> PdfCompressorScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.REORDER -> PdfPageReorderScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.REMOVE_PAGES -> RemovePagesScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.REMOVE_PASSWORD -> RemovePasswordScreen(goHome, openResultInViewer)
+                            ActiveUtilityScreen.PROTECT_PDF -> ProtectPdfScreen(goHome, openResultInViewer)
                         }
                     }
                 }

@@ -1,30 +1,21 @@
 package com.koala.pdf.ui.reorder
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -33,10 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -46,12 +35,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.koala.pdf.R
 import com.koala.pdf.core.PageEditItem
@@ -61,7 +46,9 @@ import com.koala.pdf.core.queryFileNameAndSize
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
+import com.koala.pdf.ui.components.KoalaPdfPageThumbnail
 import com.koala.pdf.ui.components.KoalaProgressDialog
+import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import kotlinx.coroutines.launch
 
@@ -234,59 +221,40 @@ fun PdfPageReorderScreen(
             }
 
             if (pages.isNotEmpty() && selectedSource != null) {
-                itemsIndexed(pages, key = { index, item -> "${item.originalIndex}_${index}" }) { index, item ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Current page position badge
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "${index + 1}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            // Page details
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Page ${item.originalIndex + 1} (Source)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = if (item.rotationDegrees == 0) "Standard (0°)" else "Rotated ${item.rotationDegrees}°",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (item.rotationDegrees != 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            // Rotate button (+90°)
+                val activeSource = selectedSource!!
+                itemsIndexed(pages, key = { _, item -> item.originalIndex }) { index, item ->
+                    KoalaReorderableItemCard(
+                        index = index,
+                        title = "Page ${item.originalIndex + 1} (Source)",
+                        subtitle = if (item.rotationDegrees == 0) "Standard (0°)" else "Rotated ${item.rotationDegrees}°",
+                        canMoveUp = index > 0,
+                        canMoveDown = index < pages.size - 1,
+                        onMoveUp = {
+                            val temp = pages[index]
+                            pages[index] = pages[index - 1]
+                            pages[index - 1] = temp
+                        },
+                        onMoveDown = {
+                            val temp = pages[index]
+                            pages[index] = pages[index + 1]
+                            pages[index + 1] = temp
+                        },
+                        onRemove = { pages.removeAt(index) },
+                        thumbnail = {
+                            KoalaPdfPageThumbnail(
+                                source = activeSource,
+                                pageIndex = item.originalIndex,
+                                rotationDegrees = item.rotationDegrees.toFloat(),
+                                modifier = Modifier.size(44.dp, 58.dp)
+                            )
+                        },
+                        extraActions = {
                             IconButton(
                                 onClick = {
                                     val newRotation = (item.rotationDegrees + 90) % 360
                                     pages[index] = item.copy(rotationDegrees = newRotation)
                                 },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_rotate_right),
@@ -294,59 +262,8 @@ fun PdfPageReorderScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-
-                            // Move Up
-                            IconButton(
-                                onClick = {
-                                    if (index > 0) {
-                                        val temp = pages[index]
-                                        pages[index] = pages[index - 1]
-                                        pages[index - 1] = temp
-                                    }
-                                },
-                                enabled = index > 0,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_arrow_up),
-                                    contentDescription = "Move Up",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            // Move Down
-                            IconButton(
-                                onClick = {
-                                    if (index < pages.size - 1) {
-                                        val temp = pages[index]
-                                        pages[index] = pages[index + 1]
-                                        pages[index + 1] = temp
-                                    }
-                                },
-                                enabled = index < pages.size - 1,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_arrow_down),
-                                    contentDescription = "Move Down",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            // Delete Page
-                            IconButton(
-                                onClick = { pages.removeAt(index) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_close),
-                                    contentDescription = "Remove page",
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
                         }
-                    }
+                    )
                 }
             }
         }

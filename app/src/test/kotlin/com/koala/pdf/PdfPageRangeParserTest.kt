@@ -32,4 +32,12 @@ class PdfPageRangeParserTest {
         assertTrue(PdfPageRangeParser.parse("abc", 5).isFailure)
         assertTrue(PdfPageRangeParser.parse("1", 0).isFailure)
     }
+
+    @Test
+    fun formatsAndTogglesRangesCompactly() {
+        assertEquals("1-3, 5, 8-10", PdfPageRangeParser.formatRanges(listOf(0, 1, 2, 4, 7, 8, 9)))
+        assertEquals("", PdfPageRangeParser.formatRanges(emptyList()))
+        assertEquals("1-2, 4", PdfPageRangeParser.togglePage("1-4", pageIndex = 2, totalPages = 5))
+        assertEquals("1-3, 5", PdfPageRangeParser.togglePage("1-2, 5", pageIndex = 2, totalPages = 5))
+    }
 }
