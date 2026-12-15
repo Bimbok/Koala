@@ -89,21 +89,21 @@ fun PdfPageView(
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
     val renderTargetWidthPx = (screenWidthPx * 1.5f).toInt().coerceIn(720, 2400)
 
-    var pageInfo by remember(pageIndex) { mutableStateOf<PdfPageInfo?>(null) }
-    var pageLinks by remember(pageIndex) { mutableStateOf(PdfPageLinks()) }
-    var bitmap by remember(pageIndex) { mutableStateOf<Bitmap?>(null) }
-    var isLoading by remember(pageIndex) { mutableStateOf(true) }
-    var boxSize by remember(pageIndex) { mutableStateOf(IntSize.Zero) }
-    var pageCoordinates by remember(pageIndex) { mutableStateOf<LayoutCoordinates?>(null) }
+    var pageInfo by remember(engine, pageIndex) { mutableStateOf<PdfPageInfo?>(null) }
+    var pageLinks by remember(engine, pageIndex) { mutableStateOf(PdfPageLinks()) }
+    var bitmap by remember(engine, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var isLoading by remember(engine, pageIndex) { mutableStateOf(true) }
+    var boxSize by remember(engine, pageIndex) { mutableStateOf(IntSize.Zero) }
+    var pageCoordinates by remember(engine, pageIndex) { mutableStateOf<LayoutCoordinates?>(null) }
 
-    LaunchedEffect(pageIndex) {
+    LaunchedEffect(engine, pageIndex) {
         pageInfo = engine.getPageInfo(pageIndex)
         if (Build.VERSION.SDK_INT >= 35) {
             pageLinks = engine.getPageLinks(pageIndex)
         }
     }
 
-    LaunchedEffect(pageIndex, renderTargetWidthPx) {
+    LaunchedEffect(engine, pageIndex, renderTargetWidthPx) {
         isLoading = true
         val bmp = engine.renderPage(pageIndex, renderTargetWidthPx)
         bitmap = bmp
@@ -132,7 +132,7 @@ fun PdfPageView(
             .aspectRatio(ratio)
             .onSizeChanged { boxSize = it }
             .onGloballyPositioned { pageCoordinates = it }
-            .pointerInput(pageIndex) {
+            .pointerInput(engine, pageIndex) {
                 fun toPdfPoint(offset: Offset): Point? {
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()

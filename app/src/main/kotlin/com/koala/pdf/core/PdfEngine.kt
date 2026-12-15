@@ -21,6 +21,11 @@ sealed interface PdfInitResult {
     data class Error(val message: String) : PdfInitResult
 }
 
+private data class PageRenderCacheKey(
+    val pageIndex: Int,
+    val targetWidthPx: Int
+)
+
 class PdfEngine(
     private val context: Context,
     val source: PdfDocumentSource
@@ -30,7 +35,7 @@ class PdfEngine(
     private var renderer: PdfRenderer? = null
     private val renderMutex = Mutex()
 
-    private val cache: LruCache<Int, Bitmap>
+    private val cache: LruCache<PageRenderCacheKey, Bitmap>
     private val pageInfoCache = mutableMapOf<Int, PdfPageInfo>()
     private val pageLinksCache = mutableMapOf<Int, PdfPageLinks>()
 
@@ -45,8 +50,8 @@ class PdfEngine(
         val maxMemoryKb = (Runtime.getRuntime().maxMemory() / 1024).toInt()
         val cacheSizeKb = (maxMemoryKb / 4).coerceIn(16 * 1024, 64 * 1024)
 
-        cache = object : LruCache<Int, Bitmap>(cacheSizeKb) {
-            override fun sizeOf(key: Int, value: Bitmap): Int {
+        cache = object : LruCache<PageRenderCacheKey, Bitmap>(cacheSizeKb) {
+            override fun sizeOf(key: PageRenderCacheKey, value: Bitmap): Int {
                 return value.byteCount / 1024
             }
         }
@@ -129,18 +134,20 @@ class PdfEngine(
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int): Bitmap? = withContext(Dispatchers.IO) {
         if (!isInitialized || pageIndex < 0 || pageIndex >= pageCount) return@withContext null
 
+        val cacheKey = PageRenderCacheKey(pageIndex, targetWidthPx)
+
         // Check memory cache first
-        cache.get(pageIndex)?.let { cachedBitmap ->
+        cache.get(cacheKey)?.let { cachedBitmap ->
             if (!cachedBitmap.isRecycled) {
                 return@withContext cachedBitmap
             } else {
-                cache.remove(pageIndex)
+                cache.remove(cacheKey)
             }
         }
 
         renderMutex.withLock {
             // Re-check cache under lock
-            cache.get(pageIndex)?.let { cachedBitmap ->
+            cache.get(cacheKey)?.let { cachedBitmap ->
                 if (!cachedBitmap.isRecycled) {
                     return@withLock cachedBitmap
                 }
@@ -173,7 +180,7 @@ class PdfEngine(
                         PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
                     )
 
-                    cache.put(pageIndex, bitmap)
+                    cache.put(cacheKey, bitmap)
                     bitmap
                 }
             } catch (e: Exception) {

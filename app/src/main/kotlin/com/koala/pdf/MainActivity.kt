@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -68,10 +69,12 @@ class MainActivity : ComponentActivity() {
                     val goHome = { activeScreen = ActiveUtilityScreen.HOME }
 
                     if (currentDoc != null) {
-                        PdfViewerScreen(
-                            source = currentDoc,
-                            onBack = { activeDocumentSource = null }
-                        )
+                        key(currentDoc) {
+                            PdfViewerScreen(
+                                source = currentDoc,
+                                onBack = { activeDocumentSource = null }
+                            )
+                        }
                     } else {
                         when (activeScreen) {
                             ActiveUtilityScreen.HOME -> HomeScreen(
