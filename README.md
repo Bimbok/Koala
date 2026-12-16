@@ -92,7 +92,7 @@ Tap visual page thumbnails or enter page ranges to cleanly remove unwanted pages
 Unlock and export a permanent, password-free copy of encrypted PDF documents.
 
 **Protect with Password**  
-Secure any PDF document with standard 128-bit encryption and password protection.
+Protect PDF documents with legacy 128-bit RC4 password encryption. This compatibility-focused option is not a substitute for modern AES encryption.
 
 ---
 
@@ -100,7 +100,7 @@ Secure any PDF document with standard 128-bit encryption and password protection
 
 | Characteristic | Specification |
 | :--- | :--- |
-| Application Size | Under 1.85 MiB (Release APK) |
+| Application Size | Under 1.88 MiB (Release APK) |
 | UI Framework | Jetpack Compose and Material 3 |
 | Minimum Android Version | Android 8.0 (API Level 26) |
 | Target Android Version | Android 16 (API Level 36) |
@@ -125,9 +125,26 @@ cd Koala
 # Assemble debug APK
 ./gradlew assembleDebug
 
-# Assemble optimized signed release APK
+# Assemble an optimized release APK (debug-signed unless production signing is configured)
 ./gradlew assembleRelease
 ```
+
+### Production signing
+
+Configure all four values through environment variables:
+
+```bash
+export KOALA_RELEASE_STORE_FILE=/absolute/path/to/release-keystore.jks
+export KOALA_RELEASE_STORE_PASSWORD='your-store-password'
+export KOALA_RELEASE_KEY_ALIAS='your-key-alias'
+export KOALA_RELEASE_KEY_PASSWORD='your-key-password'
+./gradlew assembleRelease
+```
+
+Alternatively, set `koala.release.storeFile`, `koala.release.storePassword`,
+`koala.release.keyAlias`, and `koala.release.keyPassword` in the ignored
+`local.properties` file. Keep the keystore and all credentials private. Without
+these values, release builds remain debug-signed for development only.
 
 <div align="center">
 

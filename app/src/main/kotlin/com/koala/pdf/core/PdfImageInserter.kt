@@ -3,9 +3,10 @@ package com.koala.pdf.core
 import android.content.Context
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.OutputStream
+import android.net.Uri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.IOException
 
 object PdfImageInserter {
 
@@ -18,70 +19,59 @@ object PdfImageInserter {
         source: PdfDocumentSource,
         images: List<ImageItem>,
         insertAfterPageCount: Int,
-        outputStream: OutputStream,
+        destUri: Uri,
         onProgress: (current: Int, total: Int) -> Unit
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        if (images.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Select at least one image to add."))
-        }
-
+    ): Result<Unit> = pdfExportTransaction(context, listOf(source)) {
+        prepare(destUri)
+        require(images.isNotEmpty()) { "Select at least one image to add." }
+        val pdfDocument = PdfDocument()
+        val srcPfd = source.openFileDescriptor(context)
+            ?: throw IOException("Unable to read source PDF file.")
         try {
-            val srcPfd = source.openFileDescriptor(context)
-                ?: return@withContext Result.failure(Exception("Unable to read source PDF file."))
+            srcPfd.use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val pdfPages = renderer.pageCount
+                    if (pdfPages <= 0) throw IOException("Source PDF has no pages.")
 
-            val pdfDocument = PdfDocument()
-            try {
-                srcPfd.use { pfd ->
-                    PdfRenderer(pfd).use { renderer ->
-                        val pdfPages = renderer.pageCount
-                        if (pdfPages <= 0) {
-                            return@withContext Result.failure(Exception("Source PDF has no pages."))
-                        }
+                    val splitPoint = insertAfterPageCount.coerceIn(0, pdfPages)
+                    val totalSteps = pdfPages + images.size
+                    var outPageNum = 0
+                    var completed = 0
 
-                        val splitPoint = insertAfterPageCount.coerceIn(0, pdfPages)
-                        val totalSteps = pdfPages + images.size
-                        var outPageNum = 0
-                        var completed = 0
-
-                        fun copyRange(range: IntRange) {
-                            for (pageIdx in range) {
-                                outPageNum++
-                                PdfPageModifier.renderPageIntoDocument(
-                                    renderer = renderer,
-                                    pageIndex = pageIdx,
-                                    outputPageNumber = outPageNum,
-                                    pdfDocument = pdfDocument
-                                )
-                                completed++
-                                onProgress(completed, totalSteps)
-                            }
-                        }
-
-                        copyRange(0 until splitPoint)
-
-                        for (image in images) {
-                            if (ImageToPdfConverter.appendImagePageToDocument(pdfDocument, outPageNum + 1, image)) {
-                                outPageNum++
-                            }
+                    suspend fun copyRange(range: IntRange) {
+                        for (pageIdx in range) {
+                            currentCoroutineContext().ensureActive()
+                            outPageNum++
+                            PdfPageModifier.renderPageIntoDocument(
+                                renderer = renderer,
+                                pageIndex = pageIdx,
+                                outputPageNumber = outPageNum,
+                                pdfDocument = pdfDocument
+                            )
                             completed++
                             onProgress(completed, totalSteps)
                         }
-
-                        copyRange(splitPoint until pdfPages)
                     }
-                }
 
-                outputStream.use { os ->
-                    pdfDocument.writeTo(os)
-                    os.flush()
+                    copyRange(0 until splitPoint)
+
+                    for (image in images) {
+                        currentCoroutineContext().ensureActive()
+                        if (!ImageToPdfConverter.appendImagePageToDocument(pdfDocument, outPageNum + 1, image)) {
+                            throw IOException("Unable to decode ${image.displayName}.")
+                        }
+                        outPageNum++
+                        completed++
+                        onProgress(completed, totalSteps)
+                    }
+
+                    copyRange(splitPoint until pdfPages)
                 }
-            } finally {
-                pdfDocument.close()
             }
-            Result.success(Unit)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Result.failure(e)
+            write(destUri) { pdfDocument.writeTo(it) }
+            Unit
+        } finally {
+            pdfDocument.close()
         }
     }
 }

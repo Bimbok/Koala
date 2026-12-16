@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,7 @@ import com.koala.pdf.core.PdfPageModifier
 import com.koala.pdf.core.PdfPageRangeParser
 import com.koala.pdf.core.PdfToImageConverter
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -58,6 +60,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -70,15 +73,18 @@ fun PdfToImageScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val supportsGalleryDirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var exportAllPages by remember { mutableStateOf(true) }
-    var rangeText by remember { mutableStateOf("") }
-    var selectedFormat by remember { mutableStateOf(ExportImageFormat.PNG) }
-    var selectedScale by remember { mutableStateOf(ExportImageScale.HIGH) }
-    var saveToGallery by remember { mutableStateOf(supportsGalleryDirect) }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
+    var pageCount by rememberSaveable { mutableIntStateOf(0) }
+    var exportAllPages by rememberSaveable { mutableStateOf(true) }
+    var rangeText by rememberSaveable { mutableStateOf("") }
+    var selectedFormat by rememberSaveable { mutableStateOf(ExportImageFormat.PNG) }
+    var selectedScale by rememberSaveable { mutableStateOf(ExportImageScale.HIGH) }
+    var saveToGallery by rememberSaveable { mutableStateOf(supportsGalleryDirect) }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var exportResult by remember { mutableStateOf<ImageExportResult?>(null) }
@@ -90,33 +96,37 @@ fun PdfToImageScreen(
     }
 
     fun runExport(treeUri: Uri?) {
+        if (isProcessing) return
         val source = selectedSource ?: return
         val pages = parsedRangeResult?.getOrNull() ?: return
-        scope.launch {
-            isProcessing = true
-            progressCurrent = 0
-            progressTotal = pages.size
-
-            val result = PdfToImageConverter.exportToImages(
-                context = context,
-                source = source,
-                baseName = source.displayName,
-                zeroBasedPages = pages,
-                format = selectedFormat,
-                scaleOption = selectedScale,
-                treeUri = treeUri,
-                onProgress = { cur, tot ->
-                    progressCurrent = cur
-                    progressTotal = tot
-                }
-            )
-            isProcessing = false
+        val format = selectedFormat
+        val scale = selectedScale
+        isProcessing = true
+        progressCurrent = 0
+        progressTotal = pages.size
+        exportJob = scope.launch {
+            val result = try {
+                PdfToImageConverter.exportToImages(
+                    context = context,
+                    source = source,
+                    baseName = source.displayName,
+                    zeroBasedPages = pages,
+                    format = format,
+                    scaleOption = scale,
+                    treeUri = treeUri,
+                    onProgress = { cur, tot ->
+                        progressCurrent = cur
+                        progressTotal = tot
+                    }
+                )
+            } finally {
+                isProcessing = false
+                exportJob = null
+            }
             result.fold(
                 onSuccess = { info -> exportResult = info },
                 onFailure = { err ->
-                    scope.launch {
-                        snackbarHostState.showSnackbar(err.message ?: "Failed to export images.")
-                    }
+                    snackbarHostState.showSnackbar(err.message ?: "Failed to export images.")
                 }
             )
         }
@@ -164,15 +174,17 @@ fun PdfToImageScreen(
             KoalaFloatingTopBar(
                 title = "PDF to Image",
                 subtitle = selectedSource?.let { "$pageCount pages • ${it.displayName}" },
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear",
                             onClick = {
-                                selectedSource = null
-                                pageCount = 0
+                                if (!isProcessing) {
+                                    selectedSource = null
+                                    pageCount = 0
+                                }
                             }
                         )
                     }
@@ -378,7 +390,8 @@ fun PdfToImageScreen(
             title = "Exporting Images...",
             statusText = "Rendering page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 
@@ -387,14 +400,14 @@ fun PdfToImageScreen(
         val openableUri = doneResult.firstImageUri
         KoalaSuccessDialog(
             title = "Export Complete!",
-            message = "Saved ${doneResult.count} ${selectedFormat.extension.uppercase()} image${if (doneResult.count == 1) "" else "s"} to ${doneResult.locationLabel}.",
+            message = "Saved ${doneResult.count} ${doneResult.format.extension.uppercase()} image${if (doneResult.count == 1) "" else "s"} to ${doneResult.locationLabel}.",
             confirmButtonText = if (openableUri != null) "View Image" else "Done",
             onConfirm = {
                 exportResult = null
                 if (openableUri != null) {
                     try {
                         val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(openableUri, selectedFormat.mimeType)
+                            setDataAndType(openableUri, doneResult.format.mimeType)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(intent)

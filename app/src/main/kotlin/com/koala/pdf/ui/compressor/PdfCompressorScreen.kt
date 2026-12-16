@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +36,7 @@ import com.koala.pdf.core.CompressionLevel
 import com.koala.pdf.core.PdfCompressor
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -45,6 +47,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,10 +60,13 @@ fun PdfCompressorScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
-    var selectedLevel by remember { mutableStateOf(CompressionLevel.BALANCED) }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
+    var selectedLevel by rememberSaveable { mutableStateOf(CompressionLevel.BALANCED) }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
@@ -78,38 +84,37 @@ fun PdfCompressorScreen(
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { destUri: Uri? ->
-        if (destUri != null && selectedSource != null) {
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = 0
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val result = PdfCompressor.compressPdf(
+        val source = selectedSource
+        if (destUri != null && source != null) {
+            val level = selectedLevel
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = 0
+            exportJob = scope.launch {
+                val result = try {
+                    PdfCompressor.compressPdf(
                         context = context,
-                        source = selectedSource!!,
-                        level = selectedLevel,
-                        outputStream = os,
+                        source = source,
+                        level = level,
+                        destUri = destUri,
                         onProgress = { cur, tot ->
                             progressCurrent = cur
                             progressTotal = tot
                         }
                     )
+                } finally {
                     isProcessing = false
-                    result.fold(
-                        onSuccess = {
-                            resultUri = destUri
-                            showSuccessDialog = true
-                        },
-                        onFailure = { error ->
-                            snackbarHostState.showSnackbar(error.message ?: "Failed to compress PDF.")
-                        }
-                    )
-                } else {
-                    isProcessing = false
-                    snackbarHostState.showSnackbar("Unable to write to destination.")
+                    exportJob = null
                 }
+                result.fold(
+                    onSuccess = {
+                        resultUri = destUri
+                        showSuccessDialog = true
+                    },
+                    onFailure = { error ->
+                        snackbarHostState.showSnackbar(error.message ?: "Failed to compress PDF.")
+                    }
+                )
             }
         }
     }
@@ -126,13 +131,13 @@ fun PdfCompressorScreen(
             KoalaFloatingTopBar(
                 title = "Compress PDF",
                 subtitle = selectedSource?.displayName,
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear",
-                            onClick = { selectedSource = null }
+                            onClick = { if (!isProcessing) selectedSource = null }
                         )
                     }
                 }
@@ -220,7 +225,8 @@ fun PdfCompressorScreen(
             title = "Compressing PDF...",
             statusText = "Processing page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 

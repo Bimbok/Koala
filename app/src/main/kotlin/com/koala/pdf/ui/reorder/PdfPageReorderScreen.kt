@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,8 @@ import com.koala.pdf.core.PageEditItem
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfPageModifier
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
+import com.koala.pdf.ui.PageEditItemListSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -50,6 +53,9 @@ import com.koala.pdf.ui.components.KoalaPdfPageThumbnail
 import com.koala.pdf.ui.components.KoalaProgressDialog
 import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
+import com.koala.pdf.ui.components.KoalaTopBarIconButton
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 @Composable
@@ -62,15 +68,49 @@ fun PdfPageReorderScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
-    val pages = remember { mutableStateListOf<PageEditItem>() }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
+    val pages = rememberSaveable(saver = PageEditItemListSaver) {
+        mutableStateListOf<PageEditItem>()
+    }
     var isLoadingPages by remember { mutableStateOf(false) }
+    var loadPagesJob by remember { mutableStateOf<Job?>(null) }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
     var showSuccessDialog by remember { mutableStateOf(false) }
+
+    fun loadPages(source: PdfDocumentSource.FromUri) {
+        if (isProcessing) return
+        loadPagesJob?.cancel()
+        loadPagesJob = scope.launch {
+            isLoadingPages = true
+            pages.clear()
+            try {
+                val count = PdfPageModifier.getPageCount(context, source)
+                for (index in 0 until count) {
+                    ensureActive()
+                    pages.add(PageEditItem(originalIndex = index, rotationDegrees = 0))
+                }
+            } finally {
+                isLoadingPages = false
+            }
+        }
+    }
+
+    fun closeDocument() {
+        if (isProcessing) return
+        loadPagesJob?.cancel()
+        pages.clear()
+        selectedSource = null
+        isLoadingPages = false
+        resultUri = null
+        showSuccessDialog = false
+    }
 
     val selectPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -79,54 +119,46 @@ fun PdfPageReorderScreen(
             val (name, size) = uri.queryFileNameAndSize(context, "Document.pdf")
             val source = PdfDocumentSource.FromUri(uri, name, size)
             selectedSource = source
-
-            scope.launch {
-                isLoadingPages = true
-                pages.clear()
-                val count = PdfPageModifier.getPageCount(context, source)
-                for (i in 0 until count) {
-                    pages.add(PageEditItem(originalIndex = i, rotationDegrees = 0))
-                }
-                isLoadingPages = false
-            }
+            resultUri = null
+            showSuccessDialog = false
+            loadPages(source)
         }
     }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { destUri: Uri? ->
-        if (destUri != null && selectedSource != null) {
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = pages.size
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val result = PdfPageModifier.exportModifiedPdf(
+        val source = selectedSource
+        if (destUri != null && source != null) {
+            val pagesToExport = pages.toList()
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = pagesToExport.size
+            exportJob = scope.launch {
+                val result = try {
+                    PdfPageModifier.exportModifiedPdf(
                         context = context,
-                        source = selectedSource!!,
-                        pages = pages.toList(),
-                        outputStream = os,
+                        source = source,
+                        pages = pagesToExport,
+                        destUri = destUri,
                         onProgress = { cur, tot ->
                             progressCurrent = cur
                             progressTotal = tot
                         }
                     )
+                } finally {
                     isProcessing = false
-                    result.fold(
-                        onSuccess = {
-                            resultUri = destUri
-                            showSuccessDialog = true
-                        },
-                        onFailure = { error ->
-                            snackbarHostState.showSnackbar(error.message ?: "Failed to export PDF.")
-                        }
-                    )
-                } else {
-                    isProcessing = false
-                    snackbarHostState.showSnackbar("Unable to write to destination.")
+                    exportJob = null
                 }
+                result.fold(
+                    onSuccess = {
+                        resultUri = destUri
+                        showSuccessDialog = true
+                    },
+                    onFailure = { error ->
+                        snackbarHostState.showSnackbar(error.message ?: "Failed to export PDF.")
+                    }
+                )
             }
         }
     }
@@ -143,24 +175,22 @@ fun PdfPageReorderScreen(
             KoalaFloatingTopBar(
                 title = "Reorder & Rotate",
                 subtitle = if (pages.isNotEmpty()) "${pages.size} pages remaining" else null,
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
-                    if (pages.isNotEmpty() && selectedSource != null) {
-                        // Reset pages to original order
-                        FilledTonalButton(
-                            onClick = {
-                                scope.launch {
-                                    val count = PdfPageModifier.getPageCount(context, selectedSource!!)
-                                    pages.clear()
-                                    for (i in 0 until count) {
-                                        pages.add(PageEditItem(originalIndex = i, rotationDegrees = 0))
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Reset")
+                    selectedSource?.let { source ->
+                        if (pages.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = { loadPages(source) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Reset")
+                            }
                         }
+                        KoalaTopBarIconButton(
+                            iconRes = R.drawable.ic_close,
+                            contentDescription = "Close PDF",
+                            onClick = ::closeDocument
+                        )
                     }
                 }
             )
@@ -274,7 +304,8 @@ fun PdfPageReorderScreen(
             title = "Exporting Edited PDF...",
             statusText = "Processing page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 

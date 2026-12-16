@@ -1,16 +1,15 @@
 package com.koala.pdf.core
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.OutputStream
-import kotlin.math.roundToInt
+import java.io.IOException
 
 data class MergeFileItem(
     val uri: Uri,
@@ -31,6 +30,8 @@ object PdfMerger {
                     count = renderer.pageCount
                 }
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -45,66 +46,46 @@ object PdfMerger {
     suspend fun mergeDocuments(
         context: Context,
         items: List<MergeFileItem>,
-        outputStream: OutputStream,
+        destUri: Uri,
         onProgress: (current: Int, total: Int) -> Unit
-    ): Boolean = withContext(Dispatchers.IO) {
-        val totalPages = items.sumOf { it.pageCount }
-        if (totalPages <= 0) return@withContext false
+    ): Result<Unit> {
+        val sources = items.map { PdfDocumentSource.FromUri(it.uri, it.displayName, it.sizeBytes) }
+        return pdfExportTransaction(context, sources) {
+            prepare(destUri)
+            val totalPages = items.sumOf { it.pageCount }
+            if (totalPages <= 0) throw IOException("No readable pages to merge.")
 
-        val pdfDocument = PdfDocument()
-        var targetPageNumber = 1
-
-        try {
-            for (item in items) {
-                val source = PdfDocumentSource.FromUri.create(context, item.uri)
-                val pfd = source.openFileDescriptor(context) ?: continue
-
-                PdfRenderer(pfd).use { renderer ->
-                    for (pageIndex in 0 until renderer.pageCount) {
-                        renderer.openPage(pageIndex).use { page ->
-                            val pageWidth = page.width
-                            val pageHeight = page.height
-
-                            // 1.5x scale maintains sharpness while keeping memory light
-                            val scale = 1.5f
-                            val renderW = (pageWidth * scale).roundToInt()
-                            val renderH = (pageHeight * scale).roundToInt()
-
-                            val bitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
-                            bitmap.eraseColor(Color.WHITE)
-
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-
-                            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, targetPageNumber).create()
-                            val nativePage = pdfDocument.startPage(pageInfo)
-
-                            val destRect = Rect(0, 0, pageWidth, pageHeight)
-                            nativePage.canvas.drawBitmap(bitmap, null, destRect, null)
-
-                            pdfDocument.finishPage(nativePage)
-                            bitmap.recycle()
-
-                            onProgress(targetPageNumber, totalPages)
-                            targetPageNumber++
+            val pdfDocument = PdfDocument()
+            var targetPageNumber = 1
+            try {
+                items.forEachIndexed { itemIndex, item ->
+                    currentCoroutineContext().ensureActive()
+                    val source = sources[itemIndex]
+                    val pfd = source.openFileDescriptor(context)
+                        ?: throw IOException("Unable to open ${item.displayName}.")
+                    pfd.use { descriptor ->
+                        PdfRenderer(descriptor).use { renderer ->
+                            if (renderer.pageCount != item.pageCount) {
+                                throw IOException("${item.displayName} changed after selection. Please add it again.")
+                            }
+                            for (pageIndex in 0 until renderer.pageCount) {
+                                currentCoroutineContext().ensureActive()
+                                PdfPageModifier.renderPageIntoDocument(
+                                    renderer = renderer,
+                                    pageIndex = pageIndex,
+                                    outputPageNumber = targetPageNumber,
+                                    pdfDocument = pdfDocument
+                                )
+                                onProgress(targetPageNumber, totalPages)
+                                targetPageNumber++
+                            }
                         }
                     }
                 }
-                pfd.close()
-            }
-
-            outputStream.use { os ->
-                pdfDocument.writeTo(os)
-                os.flush()
-            }
-            true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        } finally {
-            try {
+                write(destUri) { pdfDocument.writeTo(it) }
+                Unit
+            } finally {
                 pdfDocument.close()
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }

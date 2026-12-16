@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,8 @@ import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfImageInserter
 import com.koala.pdf.core.PdfPageModifier
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.ImageItemListSaver
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -64,6 +67,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private enum class InsertPosition(val label: String) {
@@ -82,18 +86,24 @@ fun AddImagesToPdfScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var insertPosition by remember { mutableStateOf(InsertPosition.END) }
-    var afterPageNumber by remember { mutableIntStateOf(1) }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
+    var pageCount by rememberSaveable { mutableIntStateOf(0) }
+    var insertPosition by rememberSaveable { mutableStateOf(InsertPosition.END) }
+    var afterPageNumber by rememberSaveable { mutableIntStateOf(1) }
 
-    val imageItems = remember { mutableStateListOf<ImageItem>() }
+    val imageItems = rememberSaveable(saver = ImageItemListSaver) {
+        mutableStateListOf<ImageItem>()
+    }
     var isInspectingImages by remember { mutableStateOf(false) }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
+    var addedImageCount by remember { mutableIntStateOf(0) }
     var showSuccessDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
@@ -145,38 +155,37 @@ fun AddImagesToPdfScreen(
                 InsertPosition.END -> pageCount
                 InsertPosition.AFTER_PAGE -> afterPageNumber.coerceIn(1, pageCount)
             }
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = pageCount + imageItems.size
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val result = PdfImageInserter.insertImages(
+            val imagesToInsert = imageItems.toList()
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = pageCount + imagesToInsert.size
+            exportJob = scope.launch {
+                val result = try {
+                    PdfImageInserter.insertImages(
                         context = context,
                         source = source,
-                        images = imageItems.toList(),
+                        images = imagesToInsert,
                         insertAfterPageCount = insertAfterCount,
-                        outputStream = os,
+                        destUri = destUri,
                         onProgress = { cur, tot ->
                             progressCurrent = cur
                             progressTotal = tot
                         }
                     )
+                } finally {
                     isProcessing = false
-                    result.fold(
-                        onSuccess = {
-                            resultUri = destUri
-                            showSuccessDialog = true
-                        },
-                        onFailure = { err ->
-                            snackbarHostState.showSnackbar(err.message ?: "Failed to add images to PDF.")
-                        }
-                    )
-                } else {
-                    isProcessing = false
-                    snackbarHostState.showSnackbar("Unable to write to destination.")
+                    exportJob = null
                 }
+                result.fold(
+                    onSuccess = {
+                        resultUri = destUri
+                        addedImageCount = imagesToInsert.size
+                        showSuccessDialog = true
+                    },
+                    onFailure = { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Failed to add images to PDF.")
+                    }
+                )
             }
         }
     }
@@ -192,17 +201,19 @@ fun AddImagesToPdfScreen(
             KoalaFloatingTopBar(
                 title = "Add Images to PDF",
                 subtitle = selectedSource?.let { "$pageCount pages + ${imageItems.size} image${if (imageItems.size == 1) "" else "s"}" },
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear",
                             onClick = {
-                                selectedSource = null
-                                pageCount = 0
-                                imageItems.forEach { it.file.delete() }
-                                imageItems.clear()
+                                if (!isProcessing) {
+                                    selectedSource = null
+                                    pageCount = 0
+                                    imageItems.forEach { it.file.delete() }
+                                    imageItems.clear()
+                                }
                             }
                         )
                     }
@@ -355,7 +366,7 @@ fun AddImagesToPdfScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         FilledTonalButton(
-                            onClick = { selectImagesLauncher.launch("image/*") },
+                            onClick = { if (!isProcessing) selectImagesLauncher.launch("image/*") },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(
@@ -403,8 +414,10 @@ fun AddImagesToPdfScreen(
                             imageItems[index + 1] = tmp
                         },
                         onRemove = {
-                            val removed = imageItems.removeAt(index)
-                            removed.file.delete()
+                            if (!isProcessing) {
+                                val removed = imageItems.removeAt(index)
+                                removed.file.delete()
+                            }
                         },
                         thumbnail = {
                             KoalaImageThumbnail(
@@ -423,14 +436,15 @@ fun AddImagesToPdfScreen(
             title = "Adding Images to PDF...",
             statusText = "Writing page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 
     if (showSuccessDialog) {
         KoalaSuccessDialog(
             title = "Images Added!",
-            message = "Your updated PDF with ${imageItems.size} added image${if (imageItems.size == 1) "" else "s"} has been saved.",
+            message = "Your updated PDF with $addedImageCount added image${if (addedImageCount == 1) "" else "s"} has been saved.",
             onConfirm = {
                 showSuccessDialog = false
                 resultUri?.let { uri ->

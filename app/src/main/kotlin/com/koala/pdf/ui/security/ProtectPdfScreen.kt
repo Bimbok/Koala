@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +38,7 @@ import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfSecurityManager
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -46,6 +48,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -58,12 +61,15 @@ fun ProtectPdfScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
@@ -83,23 +89,28 @@ fun ProtectPdfScreen(
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { destUri: Uri? ->
-        if (destUri != null && selectedSource != null) {
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = 0
-
-                val result = PdfSecurityManager.protectPdf(
-                    context = context,
-                    source = selectedSource!!,
-                    password = password,
-                    destUri = destUri,
-                    onProgress = { cur, tot ->
-                        progressCurrent = cur
-                        progressTotal = tot
-                    }
-                )
-                isProcessing = false
+        val source = selectedSource
+        if (destUri != null && source != null) {
+            val selectedPassword = password
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = 0
+            exportJob = scope.launch {
+                val result = try {
+                    PdfSecurityManager.protectPdf(
+                        context = context,
+                        source = source,
+                        password = selectedPassword,
+                        destUri = destUri,
+                        onProgress = { cur, tot ->
+                            progressCurrent = cur
+                            progressTotal = tot
+                        }
+                    )
+                } finally {
+                    isProcessing = false
+                    exportJob = null
+                }
                 result.fold(
                     onSuccess = {
                         resultUri = destUri
@@ -129,16 +140,18 @@ fun ProtectPdfScreen(
             KoalaFloatingTopBar(
                 title = "Protect with Password",
                 subtitle = selectedSource?.displayName,
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear",
                             onClick = {
-                                selectedSource = null
-                                password = ""
-                                confirmPassword = ""
+                                if (!isProcessing) {
+                                    selectedSource = null
+                                    password = ""
+                                    confirmPassword = ""
+                                }
                             }
                         )
                     }
@@ -239,7 +252,8 @@ fun ProtectPdfScreen(
             title = "Encrypting PDF...",
             statusText = "Processing page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 

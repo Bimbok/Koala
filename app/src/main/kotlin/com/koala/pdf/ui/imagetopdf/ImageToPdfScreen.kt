@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import com.koala.pdf.R
 import com.koala.pdf.core.ImageItem
 import com.koala.pdf.core.ImageToPdfConverter
 import com.koala.pdf.core.PdfDocumentSource
+import com.koala.pdf.ui.ImageItemListSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -53,6 +55,7 @@ import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -65,10 +68,13 @@ fun ImageToPdfScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val imageItems = remember { mutableStateListOf<ImageItem>() }
+    val imageItems = rememberSaveable(saver = ImageItemListSaver) {
+        mutableStateListOf<ImageItem>()
+    }
     var isInspecting by remember { mutableStateOf(false) }
 
     var isConverting by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var resultPdfUri by remember { mutableStateOf<Uri?>(null) }
@@ -101,32 +107,34 @@ fun ImageToPdfScreen(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { destUri: Uri? ->
         if (destUri != null) {
-            scope.launch {
-                isConverting = true
-                progressCurrent = 0
-                progressTotal = imageItems.size
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val success = ImageToPdfConverter.convertImagesToPdf(
-                        images = imageItems.toList(),
-                        outputStream = os,
+            val imagesToConvert = imageItems.toList()
+            isConverting = true
+            progressCurrent = 0
+            progressTotal = imagesToConvert.size
+            exportJob = scope.launch {
+                val result = try {
+                    ImageToPdfConverter.convertImagesToPdf(
+                        context = context,
+                        images = imagesToConvert,
+                        destUri = destUri,
                         onProgress = { current, total ->
                             progressCurrent = current
                             progressTotal = total
                         }
                     )
+                } finally {
                     isConverting = false
-                    if (success) {
+                    exportJob = null
+                }
+                result.fold(
+                    onSuccess = {
                         resultPdfUri = destUri
                         showSuccessDialog = true
-                    } else {
-                        snackbarHostState.showSnackbar("Failed to convert images to PDF.")
+                    },
+                    onFailure = { error ->
+                        snackbarHostState.showSnackbar(error.message ?: "Failed to convert images to PDF.")
                     }
-                } else {
-                    isConverting = false
-                    snackbarHostState.showSnackbar("Could not write to destination.")
-                }
+                )
             }
         }
     }
@@ -143,15 +151,17 @@ fun ImageToPdfScreen(
             KoalaFloatingTopBar(
                 title = "Image to PDF",
                 subtitle = if (imageItems.isNotEmpty()) "${imageItems.size} images selected" else null,
-                onBack = onBack,
+                onBack = { if (!isConverting) onBack() },
                 actions = {
                     if (imageItems.isNotEmpty()) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear All",
                             onClick = {
-                                imageItems.forEach { it.file.delete() }
-                                imageItems.clear()
+                                if (!isConverting) {
+                                    imageItems.forEach { it.file.delete() }
+                                    imageItems.clear()
+                                }
                             }
                         )
                     }
@@ -258,8 +268,10 @@ fun ImageToPdfScreen(
                             imageItems[index + 1] = temp
                         },
                         onRemove = {
-                            val removed = imageItems.removeAt(index)
-                            removed.file.delete()
+                            if (!isConverting) {
+                                val removed = imageItems.removeAt(index)
+                                removed.file.delete()
+                            }
                         },
                         thumbnail = {
                             KoalaImageThumbnail(
@@ -278,7 +290,8 @@ fun ImageToPdfScreen(
             title = "Converting to PDF...",
             statusText = "Adding page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 

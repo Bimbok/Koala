@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import com.koala.pdf.R
 import com.koala.pdf.core.MergeFileItem
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfMerger
+import com.koala.pdf.ui.MergeFileItemListSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -52,6 +54,7 @@ import com.koala.pdf.ui.components.KoalaReorderableItemCard
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -64,10 +67,13 @@ fun PdfMergerScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val fileItems = remember { mutableStateListOf<MergeFileItem>() }
+    val fileItems = rememberSaveable(saver = MergeFileItemListSaver) {
+        mutableStateListOf<MergeFileItem>()
+    }
     var isInspecting by remember { mutableStateOf(false) }
 
     var isMerging by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var mergeProgressCurrent by remember { mutableIntStateOf(0) }
     var mergeProgressTotal by remember { mutableIntStateOf(0) }
     var mergedResultUri by remember { mutableStateOf<Uri?>(null) }
@@ -98,33 +104,34 @@ fun PdfMergerScreen(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { destUri: Uri? ->
         if (destUri != null) {
-            scope.launch {
-                isMerging = true
-                mergeProgressCurrent = 0
-                mergeProgressTotal = fileItems.sumOf { it.pageCount }
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val success = PdfMerger.mergeDocuments(
+            val itemsToMerge = fileItems.toList()
+            isMerging = true
+            mergeProgressCurrent = 0
+            mergeProgressTotal = itemsToMerge.sumOf { it.pageCount }
+            exportJob = scope.launch {
+                val result = try {
+                    PdfMerger.mergeDocuments(
                         context = context,
-                        items = fileItems.toList(),
-                        outputStream = os,
+                        items = itemsToMerge,
+                        destUri = destUri,
                         onProgress = { current, total ->
                             mergeProgressCurrent = current
                             mergeProgressTotal = total
                         }
                     )
+                } finally {
                     isMerging = false
-                    if (success) {
+                    exportJob = null
+                }
+                result.fold(
+                    onSuccess = {
                         mergedResultUri = destUri
                         showSuccessDialog = true
-                    } else {
-                        snackbarHostState.showSnackbar("Failed to merge PDF files.")
+                    },
+                    onFailure = { error ->
+                        snackbarHostState.showSnackbar(error.message ?: "Failed to merge PDF files.")
                     }
-                } else {
-                    isMerging = false
-                    snackbarHostState.showSnackbar("Could not write to destination.")
-                }
+                )
             }
         }
     }
@@ -141,13 +148,13 @@ fun PdfMergerScreen(
             KoalaFloatingTopBar(
                 title = "Merge PDFs",
                 subtitle = if (fileItems.isNotEmpty()) "${fileItems.size} files • ${fileItems.sumOf { it.pageCount }} pages" else null,
-                onBack = onBack,
+                onBack = { if (!isMerging) onBack() },
                 actions = {
                     if (fileItems.isNotEmpty()) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear All",
-                            onClick = { fileItems.clear() }
+                            onClick = { if (!isMerging) fileItems.clear() }
                         )
                     }
                 }
@@ -271,7 +278,8 @@ fun PdfMergerScreen(
             title = "Merging PDFs...",
             statusText = "Writing page $mergeProgressCurrent of $mergeProgressTotal",
             current = mergeProgressCurrent,
-            total = mergeProgressTotal
+            total = mergeProgressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 

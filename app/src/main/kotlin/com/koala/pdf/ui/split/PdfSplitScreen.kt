@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import com.koala.pdf.core.PdfPageRangeParser
 import com.koala.pdf.core.PdfSplitter
 import com.koala.pdf.core.SplitMode
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -59,6 +61,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -71,13 +74,17 @@ fun PdfSplitScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var selectedMode by remember { mutableStateOf(SplitMode.EXTRACT_RANGE) }
-    var rangeText by remember { mutableStateOf("") }
-    var pagesPerPart by remember { mutableIntStateOf(2) }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
+    var pageCount by rememberSaveable { mutableIntStateOf(0) }
+    var selectedMode by rememberSaveable { mutableStateOf(SplitMode.EXTRACT_RANGE) }
+    var rangeText by rememberSaveable { mutableStateOf("") }
+    var pagesPerPart by rememberSaveable { mutableIntStateOf(2) }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+    var runningMode by remember { mutableStateOf<SplitMode?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var extractedUri by remember { mutableStateOf<Uri?>(null) }
@@ -114,38 +121,36 @@ fun PdfSplitScreen(
         val source = selectedSource ?: return@rememberLauncherForActivityResult
         val indices = parsedRangeResult?.getOrNull() ?: return@rememberLauncherForActivityResult
         if (destUri != null) {
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = indices.size
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val result = PdfSplitter.extractPages(
+            runningMode = SplitMode.EXTRACT_RANGE
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = indices.size
+            exportJob = scope.launch {
+                val result = try {
+                    PdfSplitter.extractPages(
                         context = context,
                         source = source,
                         zeroBasedPages = indices,
-                        outputStream = os,
+                        destUri = destUri,
                         onProgress = { cur, tot ->
                             progressCurrent = cur
                             progressTotal = tot
                         }
                     )
+                } finally {
                     isProcessing = false
-                    result.fold(
-                        onSuccess = {
-                            extractedUri = destUri
-                            splitFilesCount = 1
-                            showSuccessDialog = true
-                        },
-                        onFailure = { err ->
-                            snackbarHostState.showSnackbar(err.message ?: "Failed to extract pages.")
-                        }
-                    )
-                } else {
-                    isProcessing = false
-                    snackbarHostState.showSnackbar("Unable to write to destination.")
+                    exportJob = null
                 }
+                result.fold(
+                    onSuccess = {
+                        extractedUri = destUri
+                        splitFilesCount = 1
+                        showSuccessDialog = true
+                    },
+                    onFailure = { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Failed to extract pages.")
+                    }
+                )
             }
         }
     }
@@ -155,24 +160,29 @@ fun PdfSplitScreen(
     ) { treeUri: Uri? ->
         val source = selectedSource ?: return@rememberLauncherForActivityResult
         if (treeUri != null) {
-            val chunkSize = if (selectedMode == SplitMode.SPLIT_ALL) 1 else pagesPerPart
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = pageCount
-
-                val result = PdfSplitter.splitToFolder(
-                    context = context,
-                    source = source,
-                    treeUri = treeUri,
-                    baseName = source.displayName,
-                    pagesPerPart = chunkSize,
-                    onProgress = { cur, tot ->
-                        progressCurrent = cur
-                        progressTotal = tot
-                    }
-                )
-                isProcessing = false
+            val mode = selectedMode
+            val chunkSize = if (mode == SplitMode.SPLIT_ALL) 1 else pagesPerPart
+            runningMode = mode
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = pageCount
+            exportJob = scope.launch {
+                val result = try {
+                    PdfSplitter.splitToFolder(
+                        context = context,
+                        source = source,
+                        treeUri = treeUri,
+                        baseName = source.displayName,
+                        pagesPerPart = chunkSize,
+                        onProgress = { cur, tot ->
+                            progressCurrent = cur
+                            progressTotal = tot
+                        }
+                    )
+                } finally {
+                    isProcessing = false
+                    exportJob = null
+                }
                 result.fold(
                     onSuccess = { count ->
                         extractedUri = null
@@ -204,15 +214,17 @@ fun PdfSplitScreen(
             KoalaFloatingTopBar(
                 title = "Split PDF",
                 subtitle = selectedSource?.let { "$pageCount pages • ${it.displayName}" },
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear",
                             onClick = {
-                                selectedSource = null
-                                pageCount = 0
+                                if (!isProcessing) {
+                                    selectedSource = null
+                                    pageCount = 0
+                                }
                             }
                         )
                     }
@@ -435,10 +447,11 @@ fun PdfSplitScreen(
 
     if (isProcessing) {
         KoalaProgressDialog(
-            title = if (selectedMode == SplitMode.EXTRACT_RANGE) "Extracting Pages..." else "Splitting PDF...",
+            title = if (runningMode == SplitMode.EXTRACT_RANGE) "Extracting Pages..." else "Splitting PDF...",
             statusText = "Processing page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 

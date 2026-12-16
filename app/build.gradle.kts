@@ -1,7 +1,29 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
+}
+
+val localProperties = Properties().apply {
+  val file = rootProject.file("local.properties")
+  if (file.exists()) file.inputStream().use(::load)
+}
+
+fun releaseSigningValue(localKey: String, environmentKey: String): String? =
+  providers.environmentVariable(environmentKey).orNull?.takeIf { it.isNotBlank() }
+    ?: localProperties.getProperty(localKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = releaseSigningValue("koala.release.storeFile", "KOALA_RELEASE_STORE_FILE")
+val releaseStorePassword = releaseSigningValue("koala.release.storePassword", "KOALA_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseSigningValue("koala.release.keyAlias", "KOALA_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningValue("koala.release.keyPassword", "KOALA_RELEASE_KEY_PASSWORD")
+val releaseSigningValues = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+val hasReleaseSigning = releaseSigningValues.all { !it.isNullOrBlank() }
+val hasPartialReleaseSigning = releaseSigningValues.any { !it.isNullOrBlank() } && !hasReleaseSigning
+require(!hasPartialReleaseSigning) {
+  "Production signing is incomplete. Set all KOALA_RELEASE_* environment variables or all koala.release.* local properties."
 }
 
 android {
@@ -11,8 +33,19 @@ android {
     applicationId = "com.koala.pdf"
     minSdk = 26
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.3"
+    versionCode = 5
+    versionName = "1.4"
+  }
+
+  signingConfigs {
+    if (hasReleaseSigning) {
+      create("release") {
+        storeFile = rootProject.file(releaseStoreFile!!)
+        storePassword = releaseStorePassword!!
+        keyAlias = releaseKeyAlias!!
+        keyPassword = releaseKeyPassword!!
+      }
+    }
   }
 
   buildTypes {
@@ -20,7 +53,12 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = if (hasReleaseSigning) {
+        signingConfigs.getByName("release")
+      } else {
+        logger.warn("No production keystore configured; using the debug key for this development release build.")
+        signingConfigs.getByName("debug")
+      }
     }
     debug {
       isMinifyEnabled = false

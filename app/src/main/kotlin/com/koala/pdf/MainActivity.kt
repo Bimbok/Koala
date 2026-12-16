@@ -52,8 +52,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Handle PDF open from outside intent (e.g. file manager, download, WhatsApp)
-        handleIntent(intent)
+        activeDocumentSource = savedInstanceState?.getBundle(KEY_ACTIVE_DOCUMENT)?.let {
+            PdfDocumentSource.fromSavedState(it)
+        }
+        activeScreen = savedInstanceState?.getString(KEY_ACTIVE_SCREEN)?.let { name ->
+            runCatching { ActiveUtilityScreen.valueOf(name) }.getOrDefault(ActiveUtilityScreen.HOME)
+        } ?: ActiveUtilityScreen.HOME
+
+        // Restoring state must not replay the original external VIEW intent over a newer document.
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+        }
 
         setContent {
             KoalaTheme(dynamicColor = true) {
@@ -107,6 +116,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        activeDocumentSource?.let { outState.putBundle(KEY_ACTIVE_DOCUMENT, it.toSavedState()) }
+        outState.putString(KEY_ACTIVE_SCREEN, activeScreen.name)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -118,5 +133,10 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             activeDocumentSource = PdfDocumentSource.FromUri.create(this, uri)
         }
+    }
+
+    companion object {
+        private const val KEY_ACTIVE_DOCUMENT = "active_document"
+        private const val KEY_ACTIVE_SCREEN = "active_screen"
     }
 }

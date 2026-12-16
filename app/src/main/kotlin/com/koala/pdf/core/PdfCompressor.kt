@@ -8,10 +8,10 @@ import android.graphics.Rect
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
-import java.io.OutputStream
+import java.io.IOException
 import kotlin.math.roundToInt
 
 enum class CompressionLevel(val title: String, val description: String, val scale: Float, val quality: Int) {
@@ -26,64 +26,60 @@ object PdfCompressor {
         context: Context,
         source: PdfDocumentSource,
         level: CompressionLevel,
-        outputStream: OutputStream,
+        destUri: Uri,
         onProgress: (current: Int, total: Int) -> Unit
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<Unit> = pdfExportTransaction(context, listOf(source)) {
+        prepare(destUri)
+        val pdfDocument = PdfDocument()
+        val srcPfd = source.openFileDescriptor(context)
+            ?: throw IOException("Unable to open source PDF.")
         try {
-            val srcPfd = source.openFileDescriptor(context)
-                ?: return@withContext Result.failure(Exception("Unable to open source PDF."))
-
-            val pdfDocument = PdfDocument()
-
             srcPfd.use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     val totalPages = renderer.pageCount
-                    if (totalPages <= 0) {
-                        return@withContext Result.failure(Exception("PDF has no pages."))
-                    }
+                    if (totalPages <= 0) throw IOException("PDF has no pages.")
 
                     for (i in 0 until totalPages) {
+                        currentCoroutineContext().ensureActive()
                         renderer.openPage(i).use { page ->
-                            val origW = page.width
-                            val origH = page.height
+                            var renderBitmap: Bitmap? = null
+                            var compressedBitmap: Bitmap? = null
+                            try {
+                                val origW = page.width
+                                val origH = page.height
+                                val targetW = (origW * level.scale).roundToInt()
+                                val targetH = (origH * level.scale).roundToInt()
 
-                            val targetW = (origW * level.scale).roundToInt()
-                            val targetH = (origH * level.scale).roundToInt()
+                                renderBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
+                                    it.eraseColor(Color.WHITE)
+                                    page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                }
 
-                            val renderBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                            renderBitmap.eraseColor(Color.WHITE)
-                            page.render(renderBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                val baos = ByteArrayOutputStream()
+                                if (!renderBitmap.compress(Bitmap.CompressFormat.JPEG, level.quality, baos)) {
+                                    throw IOException("Unable to compress page ${i + 1}.")
+                                }
+                                val compressedBytes = baos.toByteArray()
+                                compressedBitmap = BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)
+                                    ?: throw IOException("Unable to decode compressed page ${i + 1}.")
 
-                            // Compress through JPEG stream
-                            val baos = ByteArrayOutputStream()
-                            renderBitmap.compress(Bitmap.CompressFormat.JPEG, level.quality, baos)
-                            renderBitmap.recycle()
-
-                            val compressedBytes = baos.toByteArray()
-                            val compressedBitmap = BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)
-
-                            val pageInfo = PdfDocument.PageInfo.Builder(origW, origH, i + 1).create()
-                            val docPage = pdfDocument.startPage(pageInfo)
-                            docPage.canvas.drawBitmap(compressedBitmap, null, Rect(0, 0, origW, origH), null)
-                            pdfDocument.finishPage(docPage)
-
-                            compressedBitmap.recycle()
+                                val pageInfo = PdfDocument.PageInfo.Builder(origW, origH, i + 1).create()
+                                val docPage = pdfDocument.startPage(pageInfo)
+                                docPage.canvas.drawBitmap(compressedBitmap, null, Rect(0, 0, origW, origH), null)
+                                pdfDocument.finishPage(docPage)
+                            } finally {
+                                compressedBitmap?.recycle()
+                                renderBitmap?.recycle()
+                            }
                         }
                         onProgress(i + 1, totalPages)
                     }
                 }
             }
-
-            outputStream.use { os ->
-                pdfDocument.writeTo(os)
-                os.flush()
-            }
+            write(destUri) { pdfDocument.writeTo(it) }
+            Unit
+        } finally {
             pdfDocument.close()
-
-            Result.success(Unit)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Result.failure(e)
         }
     }
 }

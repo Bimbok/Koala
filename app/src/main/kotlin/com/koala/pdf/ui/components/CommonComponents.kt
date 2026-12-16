@@ -389,7 +389,8 @@ fun KoalaProgressDialog(
     title: String,
     statusText: String,
     current: Int,
-    total: Int
+    total: Int,
+    onCancel: (() -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = { /* Cannot dismiss while running */ },
@@ -411,7 +412,13 @@ fun KoalaProgressDialog(
                 }
             }
         },
-        confirmButton = {}
+        confirmButton = {
+            onCancel?.let { cancel ->
+                TextButton(onClick = cancel) {
+                    Text("Cancel")
+                }
+            }
+        }
     )
 }
 

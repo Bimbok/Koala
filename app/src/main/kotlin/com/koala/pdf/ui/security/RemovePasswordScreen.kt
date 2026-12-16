@@ -26,11 +26,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +44,7 @@ import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfSecurityManager
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -50,6 +53,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -62,10 +66,13 @@ fun RemovePasswordScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
     var showSuccessDialog by remember { mutableStateOf(false) }
 
@@ -82,16 +89,22 @@ fun RemovePasswordScreen(
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { destUri: Uri? ->
-        if (destUri != null && selectedSource != null) {
-            scope.launch {
-                isProcessing = true
-                val result = PdfSecurityManager.removePassword(
-                    context = context,
-                    source = selectedSource!!,
-                    password = password,
-                    destUri = destUri
-                )
-                isProcessing = false
+        val source = selectedSource
+        if (destUri != null && source != null) {
+            val selectedPassword = password
+            isProcessing = true
+            exportJob = scope.launch {
+                val result = try {
+                    PdfSecurityManager.removePassword(
+                        context = context,
+                        source = source,
+                        password = selectedPassword,
+                        destUri = destUri
+                    )
+                } finally {
+                    isProcessing = false
+                    exportJob = null
+                }
                 result.fold(
                     onSuccess = {
                         resultUri = destUri
@@ -117,15 +130,17 @@ fun RemovePasswordScreen(
             KoalaFloatingTopBar(
                 title = "Remove Password",
                 subtitle = selectedSource?.displayName,
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         KoalaTopBarIconButton(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Clear",
                             onClick = {
-                                selectedSource = null
-                                password = ""
+                                if (!isProcessing) {
+                                    selectedSource = null
+                                    password = ""
+                                }
                             }
                         )
                     }
@@ -230,8 +245,12 @@ fun RemovePasswordScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = "Decrypting document...",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
                         )
+                        TextButton(onClick = { exportJob?.cancel() }) {
+                            Text("Cancel")
+                        }
                     }
                 }
             }

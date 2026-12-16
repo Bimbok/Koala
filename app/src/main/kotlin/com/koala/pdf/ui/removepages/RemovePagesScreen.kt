@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfPageModifier
 import com.koala.pdf.core.PdfPageRangeParser
 import com.koala.pdf.core.queryFileNameAndSize
+import com.koala.pdf.ui.NullablePdfUriSourceSaver
 import com.koala.pdf.ui.components.KoalaBottomBar
 import com.koala.pdf.ui.components.KoalaEmptyStateCard
 import com.koala.pdf.ui.components.KoalaFloatingTopBar
@@ -61,6 +63,7 @@ import com.koala.pdf.ui.components.KoalaSelectedFileHeader
 import com.koala.pdf.ui.components.KoalaSuccessDialog
 import com.koala.pdf.ui.components.KoalaTopBarIconButton
 import com.koala.pdf.ui.viewer.formatFileSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -73,14 +76,18 @@ fun RemovePagesScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedSource by remember { mutableStateOf<PdfDocumentSource.FromUri?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var rangeText by remember { mutableStateOf("") }
+    var selectedSource by rememberSaveable(stateSaver = NullablePdfUriSourceSaver) {
+        mutableStateOf<PdfDocumentSource.FromUri?>(null)
+    }
+    var pageCount by rememberSaveable { mutableIntStateOf(0) }
+    var rangeText by rememberSaveable { mutableStateOf("") }
 
     var isProcessing by remember { mutableStateOf(false) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
     var progressCurrent by remember { mutableIntStateOf(0) }
     var progressTotal by remember { mutableIntStateOf(0) }
     var resultUri by remember { mutableStateOf<Uri?>(null) }
+    var exportedPageCount by remember { mutableIntStateOf(0) }
     var showSuccessDialog by remember { mutableStateOf(false) }
 
     val parsedRemoveResult = remember(rangeText, pageCount) {
@@ -123,37 +130,35 @@ fun RemovePagesScreen(
                 .filter { it !in removedSet }
                 .map { PageEditItem(originalIndex = it) }
 
-            scope.launch {
-                isProcessing = true
-                progressCurrent = 0
-                progressTotal = pagesToKeep.size
-
-                val os = context.contentResolver.openOutputStream(destUri, "wt")
-                if (os != null) {
-                    val result = PdfPageModifier.exportModifiedPdf(
+            isProcessing = true
+            progressCurrent = 0
+            progressTotal = pagesToKeep.size
+            exportJob = scope.launch {
+                val result = try {
+                    PdfPageModifier.exportModifiedPdf(
                         context = context,
                         source = source,
                         pages = pagesToKeep,
-                        outputStream = os,
+                        destUri = destUri,
                         onProgress = { cur, tot ->
                             progressCurrent = cur
                             progressTotal = tot
                         }
                     )
+                } finally {
                     isProcessing = false
-                    result.fold(
-                        onSuccess = {
-                            resultUri = destUri
-                            showSuccessDialog = true
-                        },
-                        onFailure = { err ->
-                            snackbarHostState.showSnackbar(err.message ?: "Failed to save trimmed PDF.")
-                        }
-                    )
-                } else {
-                    isProcessing = false
-                    snackbarHostState.showSnackbar("Unable to write to destination.")
+                    exportJob = null
                 }
+                result.fold(
+                    onSuccess = {
+                        resultUri = destUri
+                        exportedPageCount = pagesToKeep.size
+                        showSuccessDialog = true
+                    },
+                    onFailure = { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Failed to save trimmed PDF.")
+                    }
+                )
             }
         }
     }
@@ -177,11 +182,11 @@ fun RemovePagesScreen(
                 subtitle = selectedSource?.let {
                     if (removedSet.isEmpty()) "$pageCount pages" else "Removing ${removedSet.size} • Keeping $remainingCount"
                 },
-                onBack = onBack,
+                onBack = { if (!isProcessing) onBack() },
                 actions = {
                     if (selectedSource != null) {
                         if (rangeText.isNotEmpty()) {
-                            TextButton(onClick = { rangeText = "" }) {
+                            TextButton(onClick = { if (!isProcessing) rangeText = "" }) {
                                 Text("Clear")
                             }
                         }
@@ -189,9 +194,11 @@ fun RemovePagesScreen(
                             iconRes = R.drawable.ic_close,
                             contentDescription = "Close file",
                             onClick = {
-                                selectedSource = null
-                                pageCount = 0
-                                rangeText = ""
+                                if (!isProcessing) {
+                                    selectedSource = null
+                                    pageCount = 0
+                                    rangeText = ""
+                                }
                             }
                         )
                     }
@@ -390,14 +397,15 @@ fun RemovePagesScreen(
             title = "Removing Pages...",
             statusText = "Saving page $progressCurrent of $progressTotal",
             current = progressCurrent,
-            total = progressTotal
+            total = progressTotal,
+            onCancel = { exportJob?.cancel() }
         )
     }
 
     if (showSuccessDialog) {
         KoalaSuccessDialog(
             title = "Pages Removed!",
-            message = "Saved a clean $remainingCount-page PDF without the removed pages.",
+            message = "Saved a clean $exportedPageCount-page PDF without the removed pages.",
             onConfirm = {
                 showSuccessDialog = false
                 resultUri?.let { uri ->

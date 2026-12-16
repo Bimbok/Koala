@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Point
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -57,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,11 +69,15 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.koala.pdf.R
 import com.koala.pdf.core.PdfDocumentSource
 import com.koala.pdf.core.PdfEngine
@@ -100,6 +106,11 @@ fun PdfViewerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activityWindow = LocalActivity.current?.window
+    val view = LocalView.current
+    val systemBarsController = remember(activityWindow, view) {
+        activityWindow?.let { WindowCompat.getInsetsController(it, view) }
+    }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -109,9 +120,9 @@ fun PdfViewerScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Viewer states
-    var viewMode by remember { mutableStateOf(PdfViewMode.CONTINUOUS) }
-    var colorMode by remember { mutableStateOf(PdfColorMode.NORMAL) }
-    var isFullscreen by remember { mutableStateOf(false) }
+    var viewMode by rememberSaveable { mutableStateOf(PdfViewMode.CONTINUOUS) }
+    var colorMode by rememberSaveable { mutableStateOf(PdfColorMode.NORMAL) }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
@@ -183,6 +194,22 @@ fun PdfViewerScreen(
         onDispose {
             eng.close()
             engine = null
+        }
+    }
+
+    LaunchedEffect(systemBarsController, isFullscreen) {
+        val controller = systemBarsController ?: return@LaunchedEffect
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isFullscreen) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    DisposableEffect(systemBarsController) {
+        onDispose {
+            systemBarsController?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -367,6 +394,7 @@ fun PdfViewerScreen(
                     engine = activeEngine,
                     pageIndex = index,
                     colorMode = colorMode,
+                    fitToViewport = viewMode == PdfViewMode.PAGED,
                     activeSelection = activeSelection,
                     onPageTap = { isFullscreen = !isFullscreen },
                     onPageDoubleTap = ::handleDoubleTap,

@@ -64,6 +64,7 @@ fun PdfPageView(
     engine: PdfEngine,
     pageIndex: Int,
     colorMode: PdfColorMode,
+    fitToViewport: Boolean = false,
     activeSelection: PdfTextSelection? = null,
     onPageTap: () -> Unit = {},
     onPageDoubleTap: (LayoutCoordinates?, Offset) -> Unit = { _, _ -> },
@@ -124,12 +125,22 @@ fun PdfPageView(
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .then(
+                if (fitToViewport) {
+                    Modifier
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .aspectRatio(ratio)
+                        .fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .aspectRatio(ratio)
+                }
+            )
             .shadow(2.dp, shape = RoundedCornerShape(4.dp))
             .clip(RoundedCornerShape(4.dp))
             .background(Color.White)
-            .aspectRatio(ratio)
             .onSizeChanged { boxSize = it }
             .onGloballyPositioned { pageCoordinates = it }
             .pointerInput(engine, pageIndex) {
